@@ -27,6 +27,7 @@ struct SettingsView: View {
                 Section("Sounds & testing") {
                     NavigationLink { SoundsView() } label: { Label("Sounds (add your own)", systemImage: "music.note.list") }
                     NavigationLink { TestAlertsView() } label: { Label("Test alerts", systemImage: "play.rectangle") }
+                    NavigationLink { ReplayListView() } label: { Label("Replay a real past event", systemImage: "clock.arrow.circlepath") }
                 }
 
                 Section("App") {

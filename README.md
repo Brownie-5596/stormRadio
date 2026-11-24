@@ -10,9 +10,15 @@ something **changes**.
 ## What it does
 
 **Warnings & watches (NWS)**
-- Reads new alerts in your area, e.g.:
-  *"A considerable severe thunderstorm warning was issued 6 miles to the northeast. 60 mile per hour wind gusts
-  were indicated by radar and 2 inch, hen egg size hail was observed by N W S employee. It expires in 50 minutes, at 7:30."*
+- Reads new alerts in your area in traditional NWS / broadcast style, e.g.:
+  *"A P D S tornado warning was issued for your location. At 9:35 PM, a confirmed large and extremely dangerous tornado was
+  located 3 miles southwest of Barnsdall, moving northeast at 35 miles per hour. Radar confirmed tornado with golf ball size hail.
+  It expires in 40 minutes, at 10:15."*
+  *"A destructive severe thunderstorm warning was issued for your location. … Trained weather spotters reported 3 inch hail near
+  Duke. Radar indicated 60 mile per hour wind gusts."*
+- Threat wording styles: traditional ("radar indicated tornado", "confirmed tornado, reported by the public"), full sentences, or short tags.
+- Tornado emergencies lead with the area ("Tornado emergency for Rural Far Eastern Osage County!"), PDS as "P D S tornado warning" or spelled out.
+- The NWS "At 9:35 PM, a tornado was located near…" line, rain totals for flash flood warnings, and the pathcast ("This storm will be near Kaufman around 6:45 AM").
 - Tags: PDS, tornado/flash flood emergency, considerable, destructive, catastrophic.
 - "Issued X minutes ago" (only when it isn't brand new; can be turned off), distance + direction (to the nearest edge, the center, or the storm), threats and how they were detected, who reported it, expiration (minutes left and clock time), optional cities, counties, storm motion, NWS headline, instructions.
 - **Updates**: hail/wind size changed, tornado now radar-indicated or observed, tags raised/lowered, became PDS/emergency, time extended, area reduced or expanded, part of it cancelled, cancelled (with the reason), expired or "will be allowed to expire", no longer in effect, moved in/out of range.
@@ -33,6 +39,11 @@ something **changes**.
 - NWS Local Storm Reports, SpotterNetwork, and mPING (needs a free token).
 - Per report type: on/off, speak or tone, minimum hail size or wind gust.
 - Handles late reports: skips old ones and says when it actually happened (*"Delayed report. It happened at 6:05, 40 minutes ago."*).
+
+**Hear it before you need it**
+- Settings › Test alerts plays sample warnings, reports and path alerts with your settings.
+- Settings › Replay a real past event runs a whole night of real NWS warnings, updates and cancellations through the radio
+  (Barnsdall tornado emergency, Greenfield, Rolling Fork, Sulphur, Altus hail, Dallas winds) as if you were in that town.
 
 **The radio**
 - Priority queue: a tornado warning can cut off a storm report mid-sentence (you choose what can interrupt what, with boosts for PDS, destructive, observed tornado and emergencies).
@@ -83,6 +94,15 @@ so after its one-time setup you don't need a computer for updates or the 7-day r
 (force-quitting stops it). If iOS ever suspends it (most likely with a fixed location), turn on
 *Settings → Data sources → Keep app alive with silent audio*.
 
+## Making the voice sound natural
+
+1. Download a better voice: iOS **Settings › Accessibility › Spoken Content › Voices › English**, then download
+   **Ava (Premium)** or **Zoe (Premium)** (or Evan / Nathan Enhanced). Siri's own voices can't be used by other apps.
+2. Storm Radio automatically uses the best voice you have. Choose a specific one, and hear each, in **Settings › Voice & sounds › Voice**.
+3. Pick a speaking style (Natural, Brisk, Calm, Weather radio) and fine-tune speed, pitch and the pause between sentences.
+   Storm Radio speaks one sentence at a time with a short pause, which sounds much less robotic.
+4. Optional: a second voice for storm reports and SPC products, your Personal Voice, and **Pronunciations** for town names the voice gets wrong.
+
 ## Moving settings between devices / editing on a computer
 
 - **Phone ↔ iPad:** Settings → Import / export → *Share settings file* → AirDrop → on the other device, save it to Files and use *Import*.
@@ -132,6 +152,9 @@ swift test                                                    # unit tests
 swift run stormradio-cli simulate --lat 35.22 --lon -97.44   # run the radio against live data
 swift run stormradio-cli simulate --lat 35.22 --lon -97.44 --minutes 30   # keep polling
 swift run stormradio-cli defaults                             # print default settings JSON
+# Replay a past event from the IEM text archive (hear what the radio would have said):
+swift run stormradio-cli iem --pils TORTSA,SVSTSA --start 2024-05-07T01:30:00Z --end 2024-05-07T03:30:00Z \
+    --lat 36.7473 --lon -95.9808 --tz America/Chicago --quiet
 ```
 
 On a Mac: `brew install xcodegen && xcodegen generate && open StormRadio.xcodeproj`.

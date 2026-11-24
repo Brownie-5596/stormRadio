@@ -106,6 +106,16 @@ public enum Spoken {
         return out
     }
 
+    /// "SOUTHEASTERN PAWNEE COUNTY" -> "Southeastern Pawnee County" (small words stay lowercase).
+    public static func titleCaseArea(_ s: String) -> String {
+        let small: Set<String> = ["and", "of", "the", "in", "for", "a", "an"]
+        return s.lowercased().split(separator: " ").enumerated().map { i, w in
+            let word = String(w)
+            if i > 0 && small.contains(word) { return word }
+            return word.prefix(1).uppercased() + word.dropFirst()
+        }.joined(separator: " ")
+    }
+
     /// Light normalization so the speech engine reads weather text well.
     public static func normalizeForSpeech(_ s: String) -> String {
         var t = s
@@ -131,9 +141,53 @@ public enum Spoken {
         return s
     }
 
+    /// SPC product numbers the way forecasters say them: 2346 -> "23 46" ("twenty-three forty-six"), 1005 -> "10 oh 5".
+    public static func productNumber(_ n: Int) -> String {
+        guard n >= 1000 else { return "\(n)" }
+        let hi = n / 100, lo = n % 100
+        return lo < 10 ? "\(hi) oh \(lo)" : "\(hi) \(lo)"
+    }
+
+    static let placeWords: [String] = [
+        "alabama", "alaska", "arizona", "arkansas", "california", "colorado", "connecticut", "delaware", "florida", "georgia",
+        "hawaii", "idaho", "illinois", "indiana", "iowa", "kansas", "kentucky", "louisiana", "maine", "maryland", "massachusetts",
+        "michigan", "minnesota", "mississippi", "missouri", "montana", "nebraska", "nevada", "new hampshire", "new jersey",
+        "new mexico", "new york", "north carolina", "north dakota", "ohio", "oklahoma", "oregon", "pennsylvania", "rhode island",
+        "south carolina", "south dakota", "tennessee", "texas", "utah", "vermont", "virginia", "washington", "west virginia",
+        "wisconsin", "wyoming", "panhandle", "peninsula", "plains", "ozarks", "midwest", "mid-south", "mid-atlantic", "new england",
+        "great lakes", "gulf coast", "rockies", "appalachians", "tennessee valley", "ohio valley", "mississippi valley", "red river",
+        "southeast", "northeast", "southwest", "northwest",
+    ]
+
+    /// Capitalizes U.S. states and common region names in sentence-cased text ("the florida peninsula" -> "the Florida Peninsula").
+    public static func placeCase(_ s: String) -> String {
+        var t = s
+        for w in placeWords.sorted(by: { $0.count > $1.count }) {
+            let titled = w.split(separator: " ").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+            t = t.replacingOccurrences(of: "\\b\(w)\\b", with: titled, options: [.regularExpression, .caseInsensitive])
+        }
+        return t
+    }
+
+    /// The first sentence of a paragraph (doesn't split on "St." / "Mt." / "Ft." / decimals).
+    public static func firstSentence(_ s: String) -> String {
+        let abbreviations = ["St", "Mt", "Ft", "Pt", "Co", "Jct", "Hwy", "No", "Dr", "Ave", "Blvd", "Rd"]
+        var i = s.startIndex
+        while let r = s.range(of: ". ", range: i..<s.endIndex) {
+            let before = s[s.startIndex..<r.lowerBound]
+            let lastWord = before.split(separator: " ").last.map(String.init) ?? ""
+            let next = s[r.upperBound...].first
+            if !abbreviations.contains(lastWord), let n = next, n.isUppercase || n.isNumber {
+                return String(s[..<r.lowerBound]) + "."
+            }
+            i = r.upperBound
+        }
+        return s
+    }
+
     /// Joins sentence fragments, adds periods and tidies whitespace/punctuation.
     public static func joinSentences(_ parts: [String]) -> String {
-        let cleaned = parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let cleaned = parts.map { $0.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ",;:"))) }.filter { !$0.isEmpty }
         let withPeriods = cleaned.map { p -> String in
             let s = capitalizeFirst(p)
             if let last = s.last, ".!?".contains(last) { return s }

@@ -24,7 +24,7 @@ public enum RiskIndex {
         }
         switch a.tornadoDetection {
         case .possible: r = max(r, 2)
-        case .radarIndicated: r = max(r, 4)
+        case .radarIndicated, .radarAndGauge: r = max(r, 4)
         case .observed, .radarConfirmed: r = max(r, 5)
         case .unknown: break
         }

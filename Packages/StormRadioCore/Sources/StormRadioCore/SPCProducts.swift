@@ -107,14 +107,14 @@ public struct MesoscaleDiscussion: Codable, Hashable, Identifiable, Sendable {
     }
 
     public func announcement(from ref: GeoPoint?, compass: CompassStyle, readSummary: Bool) -> String {
-        var s = ["S P C Mesoscale Discussion \(number) for \(areasAffected.lowercased())"]
+        var s = ["The Storm Prediction Center issued mesoscale discussion \(Spoken.productNumber(number)) for \(areasAffected)"]
         if !concerning.isEmpty { s.append("Concerning \(concerningSpoken)") }
-        if let p = watchProbability { s.append("Probability of watch issuance, \(p) percent") }
+        if let p = watchProbability { s.append("Watch probability, \(p) percent") }
         if let ref = ref, let shape = shape, let d = Geo.distance(from: ref, to: shape) {
             if d.inside { s.append("Your location is inside the discussion area") }
             else { s.append("It is \(Spoken.distance(d.miles)) to your \(Compass.name(for: Geo.bearing(from: ref, to: d.nearest), style: compass))") }
         }
-        if readSummary && !summary.isEmpty { s.append("Summary: \(Spoken.normalizeForSpeech(summary))") }
+        if readSummary && !summary.isEmpty { s.append("Summary: \(Spoken.normalizeForSpeech(TimeText.normalize(summary)))") }
         return Spoken.joinSentences(s)
     }
 }
@@ -182,14 +182,16 @@ public struct SPCWatch: Codable, Hashable, Identifiable, Sendable {
                         effective: effective, threats: threats, rawText: text)
     }
 
-    public func announcement(readThreats: Bool) -> String {
+    public func announcement(readThreats: Bool, pdsStyle: PDSStyle = .abbreviated) -> String {
         var s: [String] = []
-        if isPDS { s.append("Particularly dangerous situation") }
-        var lead = "S P C issued \(type.lowercased()) \(number)"
-        if !areas.isEmpty { lead += " for \(Spoken.list(areas.map { $0.lowercased() }))" }
+        if isPDS && pdsStyle == .spelledOut { s.append("This is a particularly dangerous situation") }
+        var lead = "The Storm Prediction Center issued \(isPDS && pdsStyle == .abbreviated ? "P D S " : "")\(type.lowercased()) \(number)"
+        if !areas.isEmpty { lead += " for \(Spoken.list(areas))" }
         s.append(lead)
-        if !effective.isEmpty { s.append(effective.replacingOccurrences(of: "Effective", with: "In effect")) }
-        if readThreats && !threats.isEmpty { s.append("Primary threats: \(threats.joined(separator: "; ").lowercased())") }
+        if !effective.isEmpty {
+            s.append(TimeText.normalize(effective).replacingOccurrences(of: "Effective", with: "In effect"))
+        }
+        if readThreats && !threats.isEmpty { s.append("Primary threats include \(threats.map { $0.lowercased() }.joined(separator: "; "))") }
         return Spoken.joinSentences(s)
     }
 }
@@ -243,11 +245,11 @@ public struct OutlookSummary: Codable, Hashable, Identifiable, Sendable {
     }
 
     public func announcement(sayMyRisk: Bool, readSummary: Bool) -> String {
-        var s = ["S P C day \(day) convective outlook \(day == 1 ? "update" : "issued")"]
+        var s = ["The Storm Prediction Center \(day == 1 ? "updated" : "issued") the day \(day) convective outlook"]
         if headlines.isEmpty {
-            s.append("Highest risk is \(maxCategory.spoken)")
+            s.append("The highest risk is \(maxCategory.spoken)")
         } else {
-            s += headlines.map { Spoken.sentenceCase($0) }
+            s += headlines.map { Spoken.placeCase(Spoken.sentenceCase($0)) }
         }
         if sayMyRisk, let mine = myCategory {
             var me = "For your location, \(mine.spoken)"

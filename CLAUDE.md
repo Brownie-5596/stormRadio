@@ -14,10 +14,18 @@ AFDs and storm reports aloud, filtered by a per-profile configuration. See READM
     produces `Announcement`s. `process(alerts:now:)` / `process(reports:now:)` are network-free entry points for tests.
   - `Settings.swift`, `ProductCatalog.swift` (default rules + built-in profiles), `SettingsIO.swift` (lenient import: deep-merge onto defaults).
   - `StormReports.swift` (IEM LSR GeoJSON, SpotterNetwork placefile, mPING), `SPCProducts.swift` (MD, SEL watch, outlook text + GeoJSON, AFD).
+  - `ThreatWording.swift` — traditional threat wording ("Radar indicated tornado with…"), `SourceInfo` (parses SOURCE… lines into
+    who/verb/detail), `TimeText` ("946 PM CDT" → "9:46 PM"), situation line, rain totals, emergency area.
+  - `NWSTextProduct.swift` — raw NWS text warning parser (VTEC segments, LAT…LON, TIME…MOT…LOC, IBW tags), `EventReplay`
+    (what /alerts/active would have shown over time), `IEMArchive` (IEM AFOS text archive), `PastEvent.all` (curated replays).
+  - `SpeechText.swift` — `SpeechRewriter` (pronunciations + weather jargon with position mapping for highlights), sentence splitter.
   - `ToneSynth.swift` — built-in tones generated as PCM. `ToneID` is string-backed; `custom:<file>` = user sound in Documents/Sounds
     (played by the app's `TonePlayer` via AVAudioPlayer, falls back to double beep if missing).
 - `App/` — SwiftUI app (iOS 17+). Tabs: Radio, Feed, Products (MD/watch/outlook/AFD/report browser), Map, Settings.
-  `ReadableText` = tap-a-word-to-read text with spoken-word highlight (SpeechCenter.read / readingHighlight). `AppModel` (@MainActor) owns the monitor loop, `SpeechCenter` (priority queue, interrupts,
+  `ReadableText` = tap-a-word-to-read text with spoken-word highlight (SpeechCenter.read / readingHighlight).
+  `SpeechCenter` speaks one sentence per utterance (pause, slower first sentence), applies pronunciations/jargon via
+  `SpeechRewriter`, and picks voices through `VoiceCatalog` (best installed Premium/Enhanced voice when none chosen).
+  Settings › Replay a real past event (`ReplayView`) runs `PastEvent`s through a separate `StormMonitor`. `AppModel` (@MainActor) owns the monitor loop, `SpeechCenter` (priority queue, interrupts,
   AVSpeechSynthesizer, audio session ducking), `TonePlayer` (AVAudioEngine + silent keep-alive), `LocationService`, `NotificationService`, `Storage`.
 - `project.yml` — XcodeGen; `.xcodeproj` is generated and git-ignored.
 - `tools/settings-editor.src.html` → `tools/settings-editor.html` via `tools/build_settings_editor.py <defaults.json>` (embeds defaults).
@@ -25,6 +33,9 @@ AFDs and storm reports aloud, filtered by a per-profile configuration. See READM
 ## Build & test
 - Linux: Swift toolchain may need installing (swift.org tarball, Ubuntu 24.04). Then `cd Packages/StormRadioCore && swift test`.
 - Live check: `swift run stormradio-cli simulate --lat 35.22 --lon -97.44 [--radius 150]`.
+- Wording check against real events: `swift run stormradio-cli iem --pils TORTSA,SVSTSA --start 2024-05-07T01:30:00Z
+  --end 2024-05-07T03:30:00Z --lat 36.7473 --lon -95.9808 --tz America/Chicago --quiet` (see `PastEvent.all` for more).
+  Review every sentence after wording changes; `WordingTests` pin the key phrasings.
 - iOS build only happens in GitHub Actions (`.github/workflows/build-ios.yml`, macos-15, Xcode 16.4): runs core tests,
   `xcodegen generate`, unsigned `xcodebuild`, zips `Payload/` → `StormRadio.ipa`, uploads the artifact and publishes the
   `latest` release (see below). Compile errors are printed by the "Show compile errors" step.

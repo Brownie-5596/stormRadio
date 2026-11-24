@@ -121,6 +121,39 @@ case "replay":
         printAnnouncements(await monitor.process(alerts: alerts, now: now.addingTimeInterval(60)))
     }
 
+case "iem":
+    // Replay a past event from the Iowa Environmental Mesonet text archive, e.g.
+    //   iem --pils TORTSA,SVSTSA --start 2024-05-07T01:30:00Z --end 2024-05-07T03:30:00Z --lat 36.75 --lon -95.98
+    let pils = (option("--pils") ?? "").split(separator: ",").map(String.init)
+    guard let start = WxDate.iso(option("--start")), let end = WxDate.iso(option("--end")), !pils.isEmpty else {
+        print("usage: iem --pils TORTSA,SVSTSA --start ISO --end ISO --lat .. --lon .. [--settings f.json] [--quiet]"); exit(1)
+    }
+    let lat = Double(option("--lat") ?? "") ?? 35.22
+    let lon = Double(option("--lon") ?? "") ?? -97.44
+    let quiet = args.contains("--quiet")
+    var settings = loadSettings(option("--settings"))
+    var p = settings.activeProfile
+    p.location.mode = .fixed
+    p.location.fixedPoint = GeoPoint(lat: lat, lon: lon)
+    p.startupSummary = false
+    settings.activeProfile = p
+    let monitor = StormMonitor(settings: settings)
+    if let tz = option("--tz").flatMap(TimeZone.init(identifier:)) { await monitor.setTimeZone(tz) }
+    let products = try await IEMArchive.fetch(pils: pils, start: start, end: end)
+    let messages = products.flatMap { NWSTextProduct.parse($0) }.filter { ($0.sent ?? .distantPast) >= start && ($0.sent ?? .distantFuture) <= end }
+    print("Replaying \(messages.count) messages from \(products.count) products at \(lat), \(lon)\n")
+    _ = await monitor.process(alerts: [], now: start.addingTimeInterval(-60))
+    let f = DateFormatter()
+    f.dateFormat = "HH:mm'Z'"
+    f.timeZone = TimeZone(identifier: "UTC")
+    for step in EventReplay.steps(messages) {
+        let out = await monitor.process(alerts: step.active, now: step.time.addingTimeInterval(30))
+        if !quiet {
+            for m in step.issued { print("  · \(f.string(from: step.time)) \(m.awipsID ?? "") \(m.event) \(m.primaryVTEC?.action.rawValue ?? "-") \(m.primaryVTEC?.eventKey ?? "")") }
+        }
+        printAnnouncements(out)
+    }
+
 default:
     print("""
     stormradio-cli commands:
@@ -128,5 +161,7 @@ default:
       simulate --lat 35.2 --lon -97.4 [--radius 150] [--minutes 10] [--settings f.json]
       phrase <alerts.json> [--lat --lon]        compose text for each alert in a saved NWS feed
       replay <snap1.json> <snap2.json> ...      feed saved snapshots in order
+      iem --pils TORTSA,SVSTSA --start ISO --end ISO --lat .. --lon .. [--tz America/Chicago]
+                                                replay a past event from the IEM text archive
     """)
 }

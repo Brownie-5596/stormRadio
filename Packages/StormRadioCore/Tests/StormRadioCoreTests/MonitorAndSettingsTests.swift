@@ -40,8 +40,7 @@ final class MonitorAndSettingsTests: XCTestCase {
         u.hailBasis = .observed
         let upd = await m.process(alerts: [u], now: now.addingTimeInterval(620))
         XCTAssertEqual(upd.count, 1)
-        XCTAssertTrue(upd[0].spokenText.hasPrefix("Upgraded."), upd[0].spokenText)
-        XCTAssertTrue(upd[0].spokenText.contains("golf ball size hail was observed"), upd[0].spokenText)
+        XCTAssertEqual(upd[0].spokenText, "Update on the severe thunderstorm warning 6 miles east. Now observed 1 and three quarter inch, golf ball size hail. It expires in 40 minutes, at 12:30.")
 
         // Cancel.
         var c = u

@@ -130,6 +130,7 @@ public enum PhraseBlockKind: String, Codable, CaseIterable, Sendable {
     case office            // "by the National Weather Service in Norman"
     case issuedAgo         // "6 minutes ago"
     case distance          // "6 miles to the northeast" / "for your location"
+    case situation         // "At 6:19 PM, a confirmed tornado was located over Kings Point, moving northeast at 15 miles per hour."
     case threats           // "60 mile per hour wind gusts were indicated by radar, and 2 inch hail was observed"
     case source            // "Source: law enforcement reported a tornado."
     case hazardText        // the HAZARD... line, used when there are no IBW threat tags (e.g. SPS)
@@ -149,6 +150,7 @@ public enum PhraseBlockKind: String, Codable, CaseIterable, Sendable {
         case .office: return "Issuing NWS office"
         case .issuedAgo: return "Issued X minutes ago"
         case .distance: return "Distance & direction from you"
+        case .situation: return "Where the storm is (NWS \"At 6:19 PM, a tornado was located near...\")"
         case .threats: return "Threats & how they were detected"
         case .source: return "Source line (who reported it)"
         case .hazardText: return "Hazard text (when no threat tags)"
@@ -194,18 +196,27 @@ public struct MessageTemplate: Codable, Hashable, Sendable {
     public static let standard = MessageTemplate(
         blocks: [
             TemplateBlock(.tags), TemplateBlock(.event), TemplateBlock(.office, false), TemplateBlock(.issuedAgo),
-            TemplateBlock(.distance), TemplateBlock(.threats), TemplateBlock(.source), TemplateBlock(.hazardText),
+            TemplateBlock(.distance), TemplateBlock(.situation), TemplateBlock(.threats), TemplateBlock(.source), TemplateBlock(.hazardText),
             TemplateBlock(.storm, false), TemplateBlock(.motion, false), TemplateBlock(.path),
             TemplateBlock(.expires), TemplateBlock(.cities, false), TemplateBlock(.counties, false),
             TemplateBlock(.headline, false), TemplateBlock(.instructions, false),
         ],
-        customFormat: "{tags} {event} {issuedAgo} {distance}. {threats}. {source}. {path}. {expires}"
+        customFormat: "{tags} {event} {issuedAgo} {distance}. {situation}. {threats}. {source}. {path}. {expires}"
     )
 
-    /// Adds any block kinds missing from older settings files (disabled, at the end).
+    /// Adds any block kinds missing from older settings files (disabled, at the end — except the
+    /// "situation" line, which goes after the distance and starts on).
     public mutating func normalize() {
         var seen = Set<PhraseBlockKind>()
         blocks = blocks.filter { seen.insert($0.kind).inserted }
+        if !seen.contains(.situation) {
+            let at = (blocks.firstIndex(where: { $0.kind == .distance }).map { $0 + 1 }) ?? blocks.count
+            blocks.insert(TemplateBlock(.situation, true), at: at)
+            seen.insert(.situation)
+            if customFormat.contains("{threats}") && !customFormat.contains("{situation}") {
+                customFormat = customFormat.replacingOccurrences(of: "{threats}", with: "{situation}. {threats}")
+            }
+        }
         for k in PhraseBlockKind.allCases where !seen.contains(k) {
             blocks.append(TemplateBlock(k, false))
         }
@@ -245,7 +256,11 @@ public struct PhraseOptions: Codable, Hashable, Sendable {
     public var compass: CompassStyle
     public var distanceMeasure: DistanceMeasure
     public var hailStyle: HailStyle
-    public var sayThreatBasis: Bool         // "indicated by radar" / "observed"
+    public var sayThreatBasis: Bool         // "radar indicated" / "observed"
+    /// "Radar indicated tornado" (traditional), full sentences, or short tags.
+    public var threatStyle: ThreatStyle
+    /// "P D S tornado warning" or "This is a particularly dangerous situation."
+    public var pdsStyle: PDSStyle
     public var maxCities: Int
     public var maxCounties: Int
     /// Distances under this many miles are spoken as "less than N miles" / "nearby".
@@ -253,8 +268,8 @@ public struct PhraseOptions: Codable, Hashable, Sendable {
 
     public init(issuedAgoMinMinutes: Int = 3, issuedAgoMaxMinutes: Int = 180, expiresRelative: Bool = true, expiresClock: Bool = true, use24Hour: Bool = false,
                 sayAMPM: Bool = false, compass: CompassStyle = .eight, distanceMeasure: DistanceMeasure = .nearestEdge,
-                hailStyle: HailStyle = .inchesAndObject, sayThreatBasis: Bool = true, maxCities: Int = 5, maxCounties: Int = 4,
-                roundDistancesTo: Int = 1) {
+                hailStyle: HailStyle = .inchesAndObject, sayThreatBasis: Bool = true, threatStyle: ThreatStyle = .traditional,
+                pdsStyle: PDSStyle = .abbreviated, maxCities: Int = 5, maxCounties: Int = 4, roundDistancesTo: Int = 1) {
         self.issuedAgoMinMinutes = issuedAgoMinMinutes
         self.issuedAgoMaxMinutes = issuedAgoMaxMinutes
         self.expiresRelative = expiresRelative
@@ -265,6 +280,8 @@ public struct PhraseOptions: Codable, Hashable, Sendable {
         self.distanceMeasure = distanceMeasure
         self.hailStyle = hailStyle
         self.sayThreatBasis = sayThreatBasis
+        self.threatStyle = threatStyle
+        self.pdsStyle = pdsStyle
         self.maxCities = maxCities
         self.maxCounties = maxCounties
         self.roundDistancesTo = roundDistancesTo
@@ -287,12 +304,12 @@ public struct UpdateSettings: Codable, Hashable, Sendable {
     public var enteredWarning: Bool         // you drove into a warning polygon
     public var leftWarning: Bool
     public var enteredWarningDetails: Bool  // include threats + expiration when entering
-    public var fullMessageOnUpgrade: Bool   // re-read the whole alert when it gets more dangerous
+    public var fullMessageOnUpgrade: Bool   // re-read the whole alert when it gets more dangerous (otherwise: what changed + where the storm is)
 
-    public init(threatChanges: Bool = true, extensions: Bool = true, areaReduced: Bool = true, areaReducedMinPercent: Int = 20,
+    public init(threatChanges: Bool = true, extensions: Bool = true, areaReduced: Bool = false, areaReducedMinPercent: Int = 30,
                 areaExpanded: Bool = true, cancellations: Bool = true, cancelReason: Bool = true, expirations: Bool = true,
                 routineUpdates: Bool = false, cameIntoRange: Bool = true, wentOutOfRange: Bool = false, enteredWarning: Bool = true,
-                leftWarning: Bool = true, enteredWarningDetails: Bool = true, fullMessageOnUpgrade: Bool = true) {
+                leftWarning: Bool = true, enteredWarningDetails: Bool = true, fullMessageOnUpgrade: Bool = false) {
         self.threatChanges = threatChanges
         self.extensions = extensions
         self.areaReduced = areaReduced
@@ -577,9 +594,21 @@ public struct VoiceSettings: Codable, Hashable, Sendable {
     public var gapSeconds: Double
     /// Custom sound files are cut off after this many seconds.
     public var customSoundMaxSeconds: Double
+    /// Short pause between sentences, which makes speech sound less rushed.
+    public var sentencePauseSeconds: Double
+    /// Read the first sentence (what and where) a little slower.
+    public var slowFirstSentence: Bool
+    /// Optional different voice for storm reports and SPC/NWS products, so they're easy to tell from warnings.
+    public var secondaryVoiceIdentifier: String
+    /// Use the voice and speed chosen in iOS Settings › Accessibility › Spoken Content instead.
+    public var useSystemSpokenContent: Bool
+    /// Expand weather abbreviations (kt, CAPE, SRH, LLJ...) when reading products aloud.
+    public var expandJargon: Bool
 
-    public init(rate: Double = 0.52, pitch: Double = 1.0, volume: Double = 1.0, toneVolume: Double = 0.7, voiceIdentifier: String = "",
-                duckOtherAudio: Bool = true, interruptSpokenAudio: Bool = true, gapSeconds: Double = 0.6, customSoundMaxSeconds: Double = 10) {
+    public init(rate: Double = 0.5, pitch: Double = 1.0, volume: Double = 1.0, toneVolume: Double = 0.7, voiceIdentifier: String = "",
+                duckOtherAudio: Bool = true, interruptSpokenAudio: Bool = true, gapSeconds: Double = 0.6, customSoundMaxSeconds: Double = 10,
+                sentencePauseSeconds: Double = 0.25, slowFirstSentence: Bool = true, secondaryVoiceIdentifier: String = "",
+                useSystemSpokenContent: Bool = false, expandJargon: Bool = true) {
         self.rate = rate
         self.pitch = pitch
         self.volume = volume
@@ -589,6 +618,34 @@ public struct VoiceSettings: Codable, Hashable, Sendable {
         self.interruptSpokenAudio = interruptSpokenAudio
         self.gapSeconds = gapSeconds
         self.customSoundMaxSeconds = customSoundMaxSeconds
+        self.sentencePauseSeconds = sentencePauseSeconds
+        self.slowFirstSentence = slowFirstSentence
+        self.secondaryVoiceIdentifier = secondaryVoiceIdentifier
+        self.useSystemSpokenContent = useSystemSpokenContent
+        self.expandJargon = expandJargon
+    }
+
+    /// One-tap speaking styles.
+    public enum Style: String, CaseIterable, Sendable {
+        case natural, brisk, calm, weatherRadio
+
+        public var label: String {
+            switch self {
+            case .natural: return "Natural"
+            case .brisk: return "Brisk"
+            case .calm: return "Calm"
+            case .weatherRadio: return "Weather radio"
+            }
+        }
+    }
+
+    public mutating func apply(_ style: Style) {
+        switch style {
+        case .natural: rate = 0.5; pitch = 1.0; sentencePauseSeconds = 0.25; slowFirstSentence = true
+        case .brisk: rate = 0.56; pitch = 1.0; sentencePauseSeconds = 0.12; slowFirstSentence = false
+        case .calm: rate = 0.46; pitch = 0.96; sentencePauseSeconds = 0.4; slowFirstSentence = true
+        case .weatherRadio: rate = 0.47; pitch = 0.9; sentencePauseSeconds = 0.3; slowFirstSentence = false
+        }
     }
 }
 
@@ -723,10 +780,12 @@ public struct GeneralSettings: Codable, Hashable, Sendable {
     public var keepAliveAudio: Bool
     /// Keep the screen on while the Radio tab is open.
     public var keepScreenOn: Bool
+    /// Words the voice should say differently (applies to everything it reads).
+    public var pronunciations: [Pronunciation]
 
     public init(contactInfo: String = "", mpingAPIKey: String = "", alertPollSeconds: Int = 30, reportPollSeconds: Int = 60,
                 productPollSeconds: Int = 120, afdPollSeconds: Int = 300, limitToNearbyStates: Bool = true, postNotifications: Bool = true,
-                keepAliveAudio: Bool = false, keepScreenOn: Bool = false) {
+                keepAliveAudio: Bool = false, keepScreenOn: Bool = false, pronunciations: [Pronunciation] = []) {
         self.contactInfo = contactInfo
         self.mpingAPIKey = mpingAPIKey
         self.alertPollSeconds = alertPollSeconds
@@ -737,6 +796,7 @@ public struct GeneralSettings: Codable, Hashable, Sendable {
         self.postNotifications = postNotifications
         self.keepAliveAudio = keepAliveAudio
         self.keepScreenOn = keepScreenOn
+        self.pronunciations = pronunciations
     }
 }
 

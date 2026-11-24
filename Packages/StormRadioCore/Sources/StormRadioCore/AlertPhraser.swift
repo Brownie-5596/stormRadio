@@ -150,17 +150,19 @@ public struct AlertPhraser {
 
     // MARK: Fragments
 
-    /// Lead-in sentence for emergencies / PDS ("Tornado emergency!").
+    /// Lead-in sentence for emergencies / PDS: "Tornado emergency for Rural Far Eastern Osage County!"
     public func prefixSentence(_ a: WeatherAlert) -> String? {
-        if a.isTornadoEmergency { return "Tornado emergency!" }
-        if a.isFlashFloodEmergency { return "Flash flood emergency!" }
-        if a.isPDS { return "Particularly dangerous situation." }
+        if a.isTornadoEmergency { return a.emergencyArea.map { "Tornado emergency for \($0)!" } ?? "Tornado emergency!" }
+        if a.isFlashFloodEmergency { return a.emergencyArea.map { "Flash flood emergency for \($0)!" } ?? "Flash flood emergency!" }
+        if a.isPDS && options.pdsStyle == .spelledOut { return "This is a particularly dangerous situation." }
         return nil
     }
 
-    /// Adjective tag placed before the event name ("considerable", "destructive").
+    /// Tag placed before the event name: "P D S" (tornado), "considerable", "destructive".
     public func tagAdjective(_ a: WeatherAlert) -> String? {
-        if a.event == "Tornado Warning" { return nil } // PDS/emergency handled by the prefix sentence
+        if a.isEmergency { return nil } // said by the prefix sentence
+        if a.isPDS && options.pdsStyle == .abbreviated { return "P D S" }
+        if a.event == "Tornado Warning" { return nil }
         if a.thunderstormDamage >= .considerable { return a.thunderstormDamage.spoken }
         if a.flashFloodDamage == .considerable { return "considerable" }
         return nil
@@ -203,67 +205,38 @@ public struct AlertPhraser {
         return lower.split(separator: " ").count <= 4 && !verbs.contains(where: { lower.contains($0) })
     }
 
+    /// All threat sentences joined (used by the custom format's {threats}).
     public func threatsFragment(_ a: WeatherAlert) -> String? {
-        let inlineSource = a.spokenSource.flatMap { sourceIsShortNoun($0) ? $0 : nil }
-
-        func verb(_ b: ThreatBasis, plural: Bool) -> String {
-            guard options.sayThreatBasis else { return plural ? "are possible" : "is possible" }
-            switch b {
-            case .radarIndicated: return plural ? "were indicated by radar" : "was indicated by radar"
-            case .observed: return (plural ? "were observed" : "was observed") + (inlineSource.map { " by \($0)" } ?? "")
-            case .radarConfirmed: return plural ? "were confirmed by radar" : "was confirmed by radar"
-            case .possible: return plural ? "are possible" : "is possible"
-            case .unknown: return plural ? "are expected" : "is expected"
-            }
-        }
-
-        var parts: [String] = []
-        switch a.tornadoDetection {
-        case .radarIndicated: parts.append("a tornado was indicated by radar")
-        case .observed: parts.append("a tornado was observed" + (inlineSource.map { " by \($0)" } ?? ""))
-        case .radarConfirmed: parts.append("a tornado was confirmed by radar")
-        case .possible: parts.append("a tornado is possible")
-        case .unknown: break
-        }
-
-        // Wind and hail: group them when they share the same basis ("...wind gusts and 1 inch hail were indicated by radar").
-        var items: [(text: String, basis: ThreatBasis, plural: Bool)] = []
-        if let w = a.maxWindMPH { items.append(("\(Spoken.windAdjective(w)) wind gusts", a.windBasis, true)) }
-        if let h = a.maxHailInches { items.append((Spoken.hail(h, style: options.hailStyle), a.hailBasis, false)) }
-        if items.count == 2 && items[0].basis == items[1].basis {
-            parts.append("\(items[0].text) and \(items[1].text) \(verb(items[0].basis, plural: true))")
-        } else {
-            for i in items { parts.append("\(i.text) \(verb(i.basis, plural: i.plural))") }
-        }
-
-        switch a.flashFloodDetection {
-        case .radarIndicated: parts.append("flash flooding was indicated by radar")
-        case .observed: parts.append("flash flooding was observed" + (inlineSource.map { " by \($0)" } ?? ""))
-        default: break
-        }
-        if a.waterspoutDetection == .observed { parts.append("a waterspout was observed") }
-        guard !parts.isEmpty else { return nil }
-        return Spoken.list(parts)
+        let sentences = threatSentences(a)
+        guard !sentences.isEmpty else { return nil }
+        return sentences.map { $0.hasSuffix(".") ? String($0.dropLast()) : $0 }.joined(separator: ". ")
     }
 
     public func hasThreatTags(_ a: WeatherAlert) -> Bool {
         a.tornadoDetection != .unknown || a.maxWindMPH != nil || a.maxHailInches != nil || a.flashFloodDetection != .unknown
+            || a.waterspoutDetection != .unknown
     }
 
+    /// Who reported it / how it was detected, when the threats wording didn't already say so.
     public func sourceFragment(_ a: WeatherAlert, threatsSpoken: Bool) -> String? {
-        guard let s = a.spokenSource else { return nil }
-        let lower = s
-        if threatsSpoken {
-            if lower.hasPrefix("radar indicated") { return nil }           // already said "indicated by radar"
-            let anyObserved = a.hailBasis == .observed || a.windBasis == .observed || a.tornadoDetection == .observed || a.flashFloodDetection == .observed
-            if anyObserved && sourceIsShortNoun(s) { return nil }          // already said "observed by ..."
+        guard let src = a.source else { return nil }
+        if !threatsSpoken { return "Source: \(src.spoken.lowercased())" }
+        switch src.kind {
+        case .radar, .radarConfirmed, .radarAndGauges:
+            return nil                                   // "Radar indicated ..." already said it
+        case .reporter:
+            if threatsNamedReporter(a) { return nil }    // "..., reported by trained spotters"
+            guard let who = src.who else { return nil }
+            if let v = src.verb, let d = src.detail { return Spoken.capitalizeFirst("\(who) \(v) \(d)") }
+            return "Reported by \(who)"
+        case .sentence:
+            return Spoken.capitalizeFirst(src.spoken)
         }
-        return "Source: \(Spoken.normalizeForSpeech(lower))"
     }
 
     public func hazardFragment(_ a: WeatherAlert) -> String? {
         guard !hasThreatTags(a), let h = a.hazardText else { return nil }
-        return "Hazard: \(Spoken.normalizeForSpeech(h.lowercased()))"
+        return "Hazards: \(Spoken.normalizeForSpeech(h.lowercased()))"
     }
 
     func motionPhrase(_ m: StormMotion) -> String {
@@ -304,6 +277,11 @@ public struct AlertPhraser {
     }
 
     public func citiesFragment(_ a: WeatherAlert) -> String? {
+        let cast = a.pathcast
+        if !cast.isEmpty, options.maxCities > 0 {
+            // Traditional pathcast: "This storm will be near Seagoville and Crandall around 6:35 AM, and Kaufman around 6:45 AM."
+            return "This storm will be near \(Spoken.list(Array(cast.prefix(max(1, options.maxCities / 2)))))"
+        }
         let cities = a.locationsImpacted
         guard !cities.isEmpty, options.maxCities > 0 else { return nil }
         let shown = Array(cities.prefix(options.maxCities))
@@ -386,7 +364,8 @@ public struct AlertPhraser {
         let enabled = template.blocks.filter { $0.enabled }.map { $0.kind }
         var sentences: [String] = []
         var headerDone = false
-        let threats = enabled.contains(.threats) ? threatsFragment(a) : nil
+        let threatList = enabled.contains(.threats) ? threatSentences(a) : []
+        let threats: String? = threatList.isEmpty ? nil : threatList.joined(separator: ". ")
 
         if enabled.contains(.tags), let pre = prefixSentence(a) { sentences.append(pre) }
         for k in enabled {
@@ -397,9 +376,13 @@ public struct AlertPhraser {
                 }
                 continue
             }
+            if k == .threats {
+                sentences += threatList
+                continue
+            }
             let frag: String?
             switch k {
-            case .threats: frag = threats
+            case .situation: frag = situationFragment(a)
             case .source: frag = sourceFragment(a, threatsSpoken: threats != nil)
             case .hazardText: frag = hazardFragment(a)
             case .storm: frag = stormFragment(a, ctx)
@@ -431,6 +414,7 @@ public struct AlertPhraser {
             "issuedAgo": issuedAgoFragment(a, ctx) ?? "",
             "distance": distanceFragment(a, ctx) ?? "",
             "threats": threats ?? "",
+            "situation": situationFragment(a) ?? "",
             "source": sourceFragment(a, threatsSpoken: threats != nil) ?? "",
             "hazardText": hazardFragment(a) ?? "",
             "storm": stormFragment(a, ctx) ?? "",

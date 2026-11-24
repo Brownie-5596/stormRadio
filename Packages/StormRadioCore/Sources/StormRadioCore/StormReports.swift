@@ -282,10 +282,9 @@ public struct ReportPhraser {
             if let m = r.magnitude {
                 let unitIsKnots = (r.unit ?? "").uppercased().contains("KT")
                 let mph = Int((unitIsKnots ? m * Geo.mphPerKnot : m).rounded())
-                let q = r.measured.map { $0 ? "measured" : "estimated" }
-                return "\(q.map { "a \($0) " } ?? "a ")\(mph) mile per hour \(r.typeText.contains("non-thunderstorm") ? "wind gust" : "thunderstorm wind gust")"
+                return "a \(mph) mile per hour wind gust"
             }
-            return "a \(r.typeText)"
+            return "a damaging wind gust"
         case .tornado:
             return r.typeText.contains("waterspout") ? "a waterspout" : "a tornado"
         case .funnelCloud: return "a funnel cloud"
@@ -293,6 +292,8 @@ public struct ReportPhraser {
         case .heavyRain, .snow:
             if let m = r.magnitude { return "\(Spoken.inches(m)) of \(r.typeText)" }
             return r.typeText
+        case .windDamage:
+            return r.typeText.contains("damage") ? r.typeText : "wind damage"
         default:
             return r.typeText
         }
@@ -309,28 +310,44 @@ public struct ReportPhraser {
         return t
     }
 
+    /// "Spotter Network report. At 6:05, a trained spotter reported golf ball size hail 3 miles southwest of Moore, 7 miles to your north."
     public func compose(_ r: StormReport, from ref: GeoPoint?, now: Date, timeZone: TimeZone = .current) -> String {
         var s: [String] = []
-        var lead = settings.saySource ? "\(r.source.spoken): " : ""
-        lead += whatPhrase(r)
-        if settings.sayReporter, let who = reporterPhrase(r) { lead += ", reported by \(who)" }
-        if let ref = ref {
-            let d = Geo.distanceMiles(ref, r.point)
-            if d < 1 { lead += ", at your location" } else {
-                lead += ", \(Spoken.distance(d)) to the \(Compass.name(for: Geo.bearing(from: ref, to: r.point), style: phrasing.compass))"
-            }
-        }
-        if let place = r.place, !place.isEmpty { lead += ", \(Spoken.lsrPlace(place))" }
-        s.append(lead)
-
         let ago = Spoken.minutesBetween(r.eventTime, now)
         let clock = Spoken.clock(r.eventTime, use24Hour: phrasing.use24Hour, sayAMPM: phrasing.sayAMPM, timeZone: timeZone)
-        if let delay = r.delayMinutes, delay >= settings.delayedNoteMinutes {
-            s.append("Delayed report. It happened at \(clock), \(Spoken.duration(minutes: max(ago, 0))) ago")
-        } else if ago >= 5 {
-            s.append("It happened \(Spoken.duration(minutes: ago)) ago, at \(clock)")
+        let delayed = (r.delayMinutes ?? 0) >= settings.delayedNoteMinutes
+
+        if settings.saySource {
+            s.append((delayed ? "Delayed " : "") + r.source.spoken)
+        } else if delayed {
+            s.append("Delayed report")
         }
-        if settings.sayRemarks, let rem = r.remark, !rem.isEmpty { s.append(Spoken.normalizeForSpeech(rem)) }
+
+        var time = ""
+        if delayed { time = "At \(clock), \(Spoken.duration(minutes: max(ago, 0))) ago, " }
+        else if ago >= 5 { time = "At \(clock), " }
+
+        var verb = "reported"
+        if r.category == .windGust, let m = r.measured { verb = m ? "measured" : "estimated" }
+        let what = whatPhrase(r)
+        var place = ""
+        if let p = r.place, !p.isEmpty {
+            let spokenPlace = Spoken.lsrPlace(p)
+            place = spokenPlace.contains(" of ") ? " \(spokenPlace)" : " near \(spokenPlace)"
+        }
+        var rel = ""
+        if let ref = ref {
+            let d = Geo.distanceMiles(ref, r.point)
+            rel = d < 1 ? ", at your location" : ", \(Spoken.distance(d)) to your \(Compass.name(for: Geo.bearing(from: ref, to: r.point), style: phrasing.compass))"
+        }
+        let core: String
+        if settings.sayReporter, let who = reporterPhrase(r) {
+            core = "\(who) \(verb) \(what)\(place)\(rel)"
+        } else {
+            core = "\(what) was \(verb)\(place)\(rel)"
+        }
+        s.append(time.isEmpty ? Spoken.capitalizeFirst(core) : time + core)
+        if settings.sayRemarks, let rem = r.remark, !rem.isEmpty { s.append("Remarks: " + Spoken.normalizeForSpeech(TimeText.normalize(rem))) }
         return Spoken.joinSentences(s)
     }
 }

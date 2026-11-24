@@ -30,6 +30,33 @@ public enum AlertChange: Hashable, Sendable {
         }
     }
 
+    /// Changes big enough to re-read the whole warning: tornado more certain, damage tag raised, PDS, emergency,
+    /// hail reaching golf ball size (1.75") or wind reaching 70 mph.
+    public var isMajorEscalation: Bool {
+        switch self {
+        case .tornado(let f, let t): return Self.tornadoRank(t) > Self.tornadoRank(f)
+        case .damage(let f, let t): return t > f
+        case .becamePDS, .becameEmergency: return true
+        case .hail(let f, let t, _): return (t ?? 0) >= 1.75 && (f ?? 0) < 1.75
+        case .wind(let f, let t, _): return (t ?? 0) >= 70 && (f ?? 0) < 70
+        default: return false
+        }
+    }
+
+    /// Order in which changes are read: most important first.
+    public var importance: Int {
+        switch self {
+        case .becameEmergency: return 100
+        case .becamePDS: return 90
+        case .tornado: return 80
+        case .damage: return 70
+        case .hailBasis, .windBasis: return 60
+        case .hail, .wind: return 50
+        case .extended, .shortened: return 30
+        default: return 20
+        }
+    }
+
     public var isThreatChange: Bool {
         switch self {
         case .hail, .hailBasis, .wind, .windBasis, .tornado, .damage, .becamePDS, .becameEmergency: return true
@@ -41,7 +68,7 @@ public enum AlertChange: Hashable, Sendable {
         switch b {
         case .unknown: return 0
         case .possible: return 1
-        case .radarIndicated: return 2
+        case .radarIndicated, .radarAndGauge: return 2
         case .observed, .radarConfirmed: return 3
         }
     }

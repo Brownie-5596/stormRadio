@@ -3,6 +3,7 @@ import Foundation
 /// How a threat was determined, from the IBW tags (`hailThreat`, `windThreat`, `tornadoDetection`...).
 public enum ThreatBasis: String, Codable, Sendable {
     case radarIndicated = "RADAR INDICATED"
+    case radarAndGauge = "RADAR AND GAUGE INDICATED"
     case observed = "OBSERVED"
     case possible = "POSSIBLE"
     case radarConfirmed = "RADAR CONFIRMED"
@@ -13,7 +14,8 @@ public enum ThreatBasis: String, Codable, Sendable {
             self = .unknown
             return
         }
-        self = ThreatBasis(rawValue: t) ?? (t.contains("OBSERV") ? .observed : t.contains("RADAR") ? .radarIndicated : .unknown)
+        self = ThreatBasis(rawValue: t)
+            ?? (t.contains("OBSERV") ? .observed : t.contains("GAUGE") || t.contains("GAGE") ? .radarAndGauge : t.contains("RADAR") ? .radarIndicated : .unknown)
     }
 }
 
@@ -170,7 +172,7 @@ public struct WeatherAlert: Codable, Identifiable, Hashable, Sendable {
     public var isTornadoEmergency: Bool { upperText.contains("TORNADO EMERGENCY") || tornadoDamage == .catastrophic }
     public var isFlashFloodEmergency: Bool { upperText.contains("FLASH FLOOD EMERGENCY") || (flashFloodDamage == .catastrophic && event.contains("Flash Flood")) }
     public var isPDS: Bool {
-        upperText.contains("PARTICULARLY DANGEROUS SITUATION") || (event == "Tornado Warning" && tornadoDamage == .considerable)
+        upperText.contains("PARTICULARLY DANGEROUS SITUATION") || (event == "Tornado Warning" && tornadoDamage >= .considerable)
     }
     public var isEmergency: Bool { isTornadoEmergency || isFlashFloodEmergency }
 
@@ -237,12 +239,34 @@ public struct WeatherAlert: Codable, Identifiable, Hashable, Sendable {
               let r = Range(m.range, in: text) else { return [] }
         let rest = text[r.upperBound...]
         let end = rest.range(of: "\n\n")?.lowerBound ?? rest.endIndex
-        var block = unwrap(String(rest[..<end]))
-        if block.hasSuffix(".") { block.removeLast() }
+        // Lists come as "A, B, and C." or in columns: "Bartlesville...     Dewey...".
+        var block = String(rest[..<end]).replacingOccurrences(of: "...", with: ",")
+        block = block.split(whereSeparator: { $0 == " " || $0 == "\n" }).joined(separator: " ")
+        while block.hasSuffix(".") || block.hasSuffix(",") { block.removeLast() }
         block = block.replacingOccurrences(of: ", and ", with: ", ").replacingOccurrences(of: " and ", with: ", ")
         return block.split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty && $0.count < 60 }
+    }
+
+    /// The "pathcast": "This severe thunderstorm will be near... Seagoville, Crandall, and Combine around 635 AM CDT.
+    /// Kaufman around 645 AM CDT." -> ["Seagoville, Crandall, and Combine around 6:35 AM", "Kaufman around 6:45 AM"].
+    public var pathcast: [String] {
+        guard let r = description.range(of: "will be near...", options: .caseInsensitive) else { return [] }
+        let rest = description[r.upperBound...]
+        let end = rest.range(of: "\n\n")?.lowerBound ?? rest.endIndex
+        let lines = rest[..<end].components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        var out: [String] = []
+        var cur = ""
+        for l in lines where !l.isEmpty {
+            cur += (cur.isEmpty ? "" : " ") + l
+            if l.hasSuffix(".") {
+                out.append(TimeText.normalize(String(cur.dropLast())))
+                cur = ""
+            }
+        }
+        if !cur.isEmpty { out.append(TimeText.normalize(cur)) }
+        return out.filter { $0.lowercased().contains("around") }
     }
 
     /// County/area names from `areaDesc` ("Tulsa, OK; Wagoner, OK" -> ["Tulsa", "Wagoner"]).

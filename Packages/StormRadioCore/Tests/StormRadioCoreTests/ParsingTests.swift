@@ -69,7 +69,7 @@ final class ParsingTests: XCTestCase {
         XCTAssertTrue(md.summary.hasPrefix("The risk for a brief tornado"))
         XCTAssertEqual(md.peakTornado, "UP TO 90 MPH")
         let text = md.announcement(from: GeoPoint(lat: 27.95, lon: -82.46), compass: .eight, readSummary: false)
-        XCTAssertTrue(text.contains("Mesoscale Discussion 2346"), text)
+        XCTAssertTrue(text.hasPrefix("The Storm Prediction Center issued mesoscale discussion 23 46 for west-central Florida Peninsula."), text)
         XCTAssertTrue(text.contains("watch unlikely"), text)
     }
 
@@ -163,6 +163,6 @@ final class ParsingTests: XCTestCase {
         XCTAssertEqual(w.threats.count, 2)
         XCTAssertTrue(w.threats[1].hasSuffix("4 inches in diameter likely"), w.threats[1])
         let s = w.announcement(readThreats: true)
-        XCTAssertTrue(s.hasPrefix("Particularly dangerous situation. S P C issued tornado watch 123"), s)
+        XCTAssertEqual(s, "The Storm Prediction Center issued P D S tornado watch 123 for Central and Northern Oklahoma and Southern Kansas. In effect this Monday afternoon and evening from 1:25 PM until 9:00 PM. Primary threats include several tornadoes and a few intense tornadoes likely; widespread large hail and isolated very large hail events to 4 inches in diameter likely.")
     }
 }

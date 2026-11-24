@@ -255,20 +255,24 @@ public actor StormMonitor {
             link: a.webLink, eventKey: key, kind: a.event, point: a.geometry.flatMap(Geo.centroid))
     }
 
+    /// The path estimate to include in a message (only when it's within your lead times), marking those lead times as said.
+    func pathForMessage(key: String, _ a: WeatherAlert, now: Date) -> PathResult? {
+        guard let path = pathResult(a, now: now), path.inPath, let eta = path.etaMinutes, profile.path.enabled,
+              RiskIndex.score(a) >= profile.path.minimumRisk, eta <= Double(profile.path.leadTimesMinutes.max() ?? 30) else { return nil }
+        let leads = profile.path.leadTimesMinutes
+        tracker.update(key) { e in
+            for t in leads where Double(t) >= eta { e.pathThresholdsFired.insert(t) }
+        }
+        return path
+    }
+
     /// Full announcement of an alert (issuance / came into range / read on demand).
-    func fullAnnouncement(key: String, _ a: WeatherAlert, verb: AlertVerb, now: Date, prefix: String? = nil) -> Announcement {
-        let path = pathResult(a, now: now)
-        let showPath = (path?.inPath ?? false) && profile.path.enabled && RiskIndex.score(a) >= profile.path.minimumRisk
-        let ctx = context(a, now: now, verb: verb, path: showPath ? path : nil)
+    func fullAnnouncement(key: String, _ a: WeatherAlert, verb: AlertVerb, now: Date, prefix: String? = nil,
+                          category: AnnouncementCategory? = nil) -> Announcement {
+        let ctx = context(a, now: now, verb: verb, path: pathForMessage(key: key, a, now: now))
         var text = phraser.compose(a, ctx)
         if let p = prefix { text = "\(p) \(text)" }
-        if showPath, let eta = path?.etaMinutes {
-            let leads = profile.path.leadTimesMinutes
-            tracker.update(key) { e in
-                for t in leads where Double(t) >= eta { e.pathThresholdsFired.insert(t) }
-            }
-        }
-        return makeAlertAnnouncement(verb == .issued ? .warning : (verb == .updated ? .update : .warning), key: key, alert: a, text: text, now: now)
+        return makeAlertAnnouncement(category ?? (verb == .updated ? .update : .warning), key: key, alert: a, text: text, now: now)
     }
 
     func filteredChanges(_ changes: [AlertChange]) -> [AlertChange] {
@@ -370,8 +374,15 @@ public actor StormMonitor {
                     guard rule.announceUpdates else { break }
                     let relevant = filteredChanges(changes)
                     let escalated = relevant.contains { $0.isEscalation }
-                    if escalated && u.fullMessageOnUpgrade {
-                        out.append(fullAnnouncement(key: l.key, a, verb: .updated, now: now, prefix: "Upgraded."))
+                    if relevant.contains(where: { $0.isMajorEscalation }) {
+                        if u.fullMessageOnUpgrade || relevant.contains(.becameEmergency) {
+                            // What changed first, then the whole warning as it stands now.
+                            let lead = phraser.updateLead(a, changes: relevant, context(a, now: now, verb: .updated))
+                            out.append(fullAnnouncement(key: l.key, a, verb: .inEffect, now: now, prefix: lead, category: .update))
+                        } else {
+                            let ctx = context(a, now: now, verb: .updated, path: pathForMessage(key: l.key, a, now: now))
+                            out.append(makeAlertAnnouncement(.update, key: l.key, alert: a, text: phraser.escalationText(a, changes: relevant, ctx), now: now))
+                        }
                     } else if !relevant.isEmpty || u.routineUpdates {
                         let ctx = context(a, now: now, verb: .updated)
                         out.append(makeAlertAnnouncement(.update, key: l.key, alert: a, text: phraser.updateText(a, changes: relevant, ctx),
@@ -670,7 +681,7 @@ public actor StormMonitor {
                 watches.append(w)
                 guard initializedFeeds.contains("SEL"), spc.watchEnabled, spc.watchMode != .off, now.timeIntervalSince(pr.issued) < 3600 else { continue }
                 out.append(Announcement(date: now, category: .watch, title: "\(w.isPDS ? "PDS " : "")\(w.type) \(w.number)",
-                                        spokenText: w.announcement(readThreats: spc.watchReadThreats), detailText: w.rawText,
+                                        spokenText: w.announcement(readThreats: spc.watchReadThreats, pdsStyle: profile.phrasing.pdsStyle), detailText: w.rawText,
                                         mode: spc.watchMode, tone: spc.watchTone, priority: min(10, spc.watchPriority + (w.isPDS ? 2 : 0)),
                                         canInterrupt: w.isPDS, notify: settings.general.postNotifications, link: w.link, kind: w.type))
             }
@@ -758,7 +769,7 @@ public actor StormMonitor {
         guard !recent.isEmpty else {
             return Announcement(date: now, category: .summary, title: "SPC watches", spokenText: "No new watches from S P C in the last 8 hours.", priority: 3, notify: false)
         }
-        let text = recent.prefix(4).map { $0.announcement(readThreats: true) }.joined(separator: " ")
+        let text = recent.prefix(4).map { $0.announcement(readThreats: true, pdsStyle: profile.phrasing.pdsStyle) }.joined(separator: " ")
         return Announcement(date: now, category: .summary, title: "Recent SPC watches", spokenText: text, detailText: recent.map { $0.rawText }.joined(separator: "\n\n"), priority: 3, notify: false)
     }
 

@@ -52,8 +52,8 @@ final class TrackingTests: XCTestCase {
         let ctx = AlertContext(reference: GeoPoint(lat: 35.2, lon: -97.5), now: now, timeZone: TimeZone(identifier: "UTC")!, verb: .updated)
         let text = ph.updateText(new, changes: changes, ctx)
         XCTAssertTrue(text.hasPrefix("Update on the severe thunderstorm warning 6 miles east."), text)
-        XCTAssertTrue(text.contains("Hail increased to 2 inch, hen egg size, observed."), text)
-        XCTAssertTrue(text.contains("A tornado is now indicated by radar."), text)
+        XCTAssertTrue(text.contains("Hail size increased to 2 inch, hen egg size, now observed."), text)
+        XCTAssertTrue(text.contains("Now a radar indicated tornado."), text)
         XCTAssertTrue(text.contains("The damage threat was raised to destructive."), text)
         XCTAssertTrue(text.contains("It has been extended until 1:00."), text)
     }

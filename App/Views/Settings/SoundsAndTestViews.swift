@@ -119,6 +119,11 @@ struct TestAlertsView: View {
                 Text("Shows whether a tornado warning cuts off a storm report with your current priority settings.")
             }
             Section {
+                NavigationLink { ReplayListView() } label: { Label("Replay a real past event", systemImage: "clock.arrow.circlepath") }
+            } footer: {
+                Text("Hear a whole night of real warnings, updates and cancellations (Barnsdall tornado emergency, Greenfield, Rolling Fork...) with your settings.")
+            }
+            Section {
                 Button("Stop", role: .destructive) { model.speech.stopAll() }
             }
         }

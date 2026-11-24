@@ -98,6 +98,7 @@ final class AppModel: ObservableObject {
 
     private func applyLocalSettings() {
         speech.voice = profile.voice
+        speech.pronunciations = settings.general.pronunciations
         speech.interrupts = profile.interrupts
         speech.keepAlive = monitoring && settings.general.keepAliveAudio
         UIApplication.shared.isIdleTimerDisabled = monitoring && settings.general.keepScreenOn

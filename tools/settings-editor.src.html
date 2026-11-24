@@ -94,12 +94,14 @@ const ENUMS = {
   locationMode: [["gps","Follow my location (GPS)"],["fixed","Fixed point"]],
   areaMode: [["radius","Radius"],["polygon","Custom polygon / box"]],
   outlookCategory: [["NONE","None"],["TSTM","General thunder"],["MRGL","Marginal (1)"],["SLGT","Slight (2)"],["ENH","Enhanced (3)"],["MDT","Moderate (4)"],["HIGH","High (5)"]],
+  threatStyle: [["traditional","Traditional (\"radar indicated tornado\")"],["sentences","Full sentences (\"a tornado was indicated by radar\")"],["tags","Tags (\"tornado: radar indicated\")"]],
+  pdsStyle: [["abbreviated","\"P D S tornado warning\""],["spelledOut","\"This is a particularly dangerous situation\""]],
 };
 const ENUM_FOR_KEY = {
   mode: "mode", mdMode: "mode", watchMode: "mode", outlookMode: "mode",
   tone: "tone", mdTone: "tone", watchTone: "tone", outlookTone: "tone",
   distanceMeasure: "distanceMeasure", hailStyle: "hailStyle", compass: "compass",
-  areaMode: "areaMode", outlookMinimumRisk: "outlookCategory",
+  areaMode: "areaMode", outlookMinimumRisk: "outlookCategory", threatStyle: "threatStyle", pdsStyle: "pdsStyle",
 };
 const LABELS = {
   name: "Profile name", startupSummary: "Summary when monitoring starts",
@@ -123,6 +125,9 @@ const LABELS = {
   includeLocalOffice: "My local NWS office", extraOffices: "Other offices (e.g. OUN, ICT)", readSectionsOnIssue: "Sections read when issued", readSectionsOnDemand: "Sections read with the AFD button",
   // voice
   rate: "Speed (0.3 – 0.65)", pitch: "Pitch (0.6 – 1.6)", volume: "Voice volume (0–1)", toneVolume: "Tone volume (0–1)", voiceIdentifier: "Voice identifier (blank = default)", duckOtherAudio: "Lower music while speaking", interruptSpokenAudio: "Pause podcasts / navigation", gapSeconds: "Pause between messages (s)", customSoundMaxSeconds: "Cut custom sounds off after (s)",
+  sentencePauseSeconds: "Pause between sentences (s)", slowFirstSentence: "First sentence a little slower", secondaryVoiceIdentifier: "Second voice for reports & products (identifier, blank = same)",
+  useSystemSpokenContent: "Use my iOS Spoken Content voice & speed", expandJargon: "Expand weather abbreviations when reading products",
+  threatStyle: "Threat wording", pdsStyle: "Particularly dangerous situation wording",
   // interrupts
   minimumPriority: "Minimum priority to interrupt", minimumGap: "Must be higher by", resumeInterrupted: "Re-read interrupted message", pdsBoost: "PDS priority boost", emergencyAlwaysTop: "Emergencies always priority 10", destructiveBoost: "Destructive boost", considerableBoost: "Considerable boost", observedTornadoBoost: "Observed tornado boost",
   // general
@@ -139,6 +144,7 @@ const BLOCK_LABELS = {
   distance: "Distance & direction from you", threats: "Threats & how they were detected", source: "Source line (who reported it)",
   hazardText: "Hazard text (when no threat tags)", storm: "Storm location & motion", motion: "Storm motion only", expires: "Expiration time",
   cities: "Cities in the warning", counties: "Counties / areas", path: "In-path arrival estimate", headline: "NWS headline", instructions: "Instructions (take cover...)",
+  situation: "Where the storm is (\"At 6:19 PM, a tornado was located near...\")",
 };
 const EVENT_COLORS = {
   "Tornado Warning": "#e03131", "Extreme Wind Warning": "#e03131", "Severe Thunderstorm Warning": "#f08c00", "Flash Flood Warning": "#2f9e44",
@@ -320,7 +326,22 @@ function render() {
   main.replaceChildren();
   main.append(renderTabs());
   if (currentTab === "general") {
-    main.append(section("Data sources, polling & background", ...objectRows(settings.general)));
+    const g = settings.general;
+    if (!Array.isArray(g.pronunciations)) g.pronunciations = [];
+    main.append(section("Data sources, polling & background", ...objectRows(g, ["pronunciations"])));
+    const table = el("table");
+    table.append(el("tr", {}, el("th", {}, "Written as"), el("th", {}, "Say as"), el("th", {}, "Match case"), el("th")));
+    g.pronunciations.forEach((p, i) => {
+      table.append(el("tr", {},
+        el("td", {}, el("input", { type: "text", value: p.find, onchange: (e) => { p.find = e.target.value; } })),
+        el("td", {}, el("input", { type: "text", value: p.say, onchange: (e) => { p.say = e.target.value; } })),
+        el("td", {}, el("input", { type: "checkbox", checked: !!p.matchCase, onchange: (e) => { p.matchCase = e.target.checked; } })),
+        el("td", {}, el("button", { class: "danger", onclick: () => { g.pronunciations.splice(i, 1); render(); } }, "✕"))));
+    });
+    main.append(section("Pronunciations (all profiles)",
+      el("p", { class: "hint" }, "Whole words the voice should say differently, e.g. Mcalester → Mac Alester."),
+      el("div", { class: "table-wrap" }, table),
+      el("button", { onclick: () => { g.pronunciations.push({ id: crypto.randomUUID(), find: "", say: "", matchCase: false }); render(); } }, "Add pronunciation")));
   } else {
     const p = settings.profiles.find((x) => x.id === currentTab) || settings.profiles[0];
     currentTab = p.id;

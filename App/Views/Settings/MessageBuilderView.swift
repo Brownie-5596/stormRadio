@@ -137,13 +137,25 @@ struct WordingView: View {
                 Toggle("Say AM / PM", isOn: $options.sayAMPM)
                 Toggle("24-hour clock", isOn: $options.use24Hour)
             }
+            Section {
+                Picker("Threat wording", selection: $options.threatStyle) {
+                    ForEach(ThreatStyle.allCases, id: \.self) { t in Text(t.label).tag(t) }
+                }
+                Picker("Particularly dangerous situation", selection: $options.pdsStyle) {
+                    ForEach(PDSStyle.allCases, id: \.self) { t in Text(t.label).tag(t) }
+                }
+            } header: {
+                Text("Style")
+            } footer: {
+                Text("Traditional reads like NWS and broadcast meteorologists: \"Radar indicated tornado with quarter size hail\", \"Confirmed tornado, reported by the public\", \"Trained weather spotters reported baseball size hail near Duke\".")
+            }
             Section("Threats") {
                 Picker("Hail size", selection: $options.hailStyle) {
                     Text("2 inch, hen egg size").tag(HailStyle.inchesAndObject)
                     Text("2 inch").tag(HailStyle.inches)
                     Text("hen egg size").tag(HailStyle.object)
                 }
-                Toggle("Say how it was detected (radar / observed)", isOn: $options.sayThreatBasis)
+                Toggle("Say how it was detected (radar indicated / observed)", isOn: $options.sayThreatBasis)
             }
             Section("Lists") {
                 IntStepper(title: "Max cities", value: $options.maxCities, range: 0...20)

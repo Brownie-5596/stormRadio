@@ -26,9 +26,17 @@ final class SpeechCenter: NSObject, ObservableObject {
     var interrupts = InterruptSettings()
     var keepAlive = false { didSet { updateIdleAudio() } }
 
+    /// Words to say differently (Settings › Voice › Pronunciations).
+    var pronunciations: [Pronunciation] = []
+
     private let synth = AVSpeechSynthesizer()
     private let tones = TonePlayer()
-    private var currentUtterance: AVSpeechUtterance?
+    /// The current announcement is spoken one sentence per utterance; these are their start offsets in the rewritten text.
+    private var utteranceBases: [ObjectIdentifier: Int] = [:]
+    private var lastUtterance: AVSpeechUtterance?
+    private var currentRewrite: SpeechRewrite?
+    /// Voice to use for a specific announcement (voice previews).
+    private var voiceOverrides: [String: String] = [:]
     private var gapTask: Task<Void, Never>?
     private var deactivateTask: Task<Void, Never>?
     private var sessionDucking = false
@@ -39,6 +47,16 @@ final class SpeechCenter: NSObject, ObservableObject {
         synth.usesApplicationAudioSession = true
         NotificationCenter.default.addObserver(self, selector: #selector(handleInterruption(_:)),
                                                name: AVAudioSession.interruptionNotification, object: nil)
+        NotificationCenter.default.addObserver(forName: AVSpeechSynthesizer.availableVoicesDidChangeNotification, object: nil, queue: .main) { _ in
+            VoiceCatalog.resetCache()
+        }
+    }
+
+    /// Speaks a sample with a specific voice ("" = the automatic best voice).
+    func preview(voiceIdentifier: String, text: String) {
+        let a = Announcement(date: Date(), category: .system, title: "Voice preview", spokenText: text, notify: false)
+        voiceOverrides[a.id] = voiceIdentifier
+        speakNow(a)
     }
 
     var isBusy: Bool { current != nil }
@@ -132,9 +150,10 @@ final class SpeechCenter: NSObject, ObservableObject {
         gapTask?.cancel()
         tones.stop()
         if var cur = current {
-            let wasSpeaking = currentUtterance != nil
+            let wasSpeaking = lastUtterance != nil
             current = nil
-            currentUtterance = nil
+            lastUtterance = nil
+            utteranceBases.removeAll()
             synth.stopSpeaking(at: .immediate)
             if requeue {
                 // Long readings resume where they were cut off; short alerts start over.
@@ -147,6 +166,7 @@ final class SpeechCenter: NSObject, ObservableObject {
                 queue.insert(cur, at: 0)
             } else {
                 contexts[cur.id] = nil
+                voiceOverrides[cur.id] = nil
             }
             clearReading()
         }
@@ -178,38 +198,68 @@ final class SpeechCenter: NSObject, ObservableObject {
         }
     }
 
+    private static let productCategories: Set<AnnouncementCategory> = [.report, .md, .watch, .outlook, .afd]
+
+    private func resolvedVoice(for a: Announcement) -> AVSpeechSynthesisVoice? {
+        if let id = voiceOverrides[a.id] { return VoiceCatalog.voice(identifier: id) }
+        let product = Self.productCategories.contains(a.category) || contexts[a.id] != nil
+        let id = product && !voice.secondaryVoiceIdentifier.isEmpty ? voice.secondaryVoiceIdentifier : voice.voiceIdentifier
+        return VoiceCatalog.voice(identifier: id)
+    }
+
+    /// Speaks one sentence at a time with a short pause between them, which sounds much less robotic.
     private func speak(_ a: Announcement) {
         spokenLocation = 0
-        if let ctx = contexts[a.id] { readingSourceID = ctx.sourceID } else { clearReading() }
-        let u = AVSpeechUtterance(string: a.spokenText)
-        u.rate = Float(max(AVSpeechUtteranceMinimumSpeechRate, min(AVSpeechUtteranceMaximumSpeechRate, Float(voice.rate))))
-        u.pitchMultiplier = Float(max(0.5, min(2.0, voice.pitch)))
-        u.volume = Float(max(0, min(1, voice.volume)))
-        if !voice.voiceIdentifier.isEmpty, let v = AVSpeechSynthesisVoice(identifier: voice.voiceIdentifier) {
-            u.voice = v
-        } else {
-            u.voice = AVSpeechSynthesisVoice(language: "en-US")
+        let reading = contexts[a.id]
+        if let ctx = reading { readingSourceID = ctx.sourceID } else { clearReading() }
+        var rules = SpeechRewriter.rules(for: pronunciations)
+        if reading != nil && voice.expandJargon { rules += SpeechRewriter.jargon }
+        let rewrite = SpeechRewriter.apply(a.spokenText, rules: rules)
+        currentRewrite = rewrite
+        let parts = SpeechRewriter.sentences(rewrite.text)
+        guard !parts.isEmpty else { finishCurrent(spoken: false); return }
+        let v = resolvedVoice(for: a)
+        let override = voiceOverrides[a.id] != nil
+        utteranceBases.removeAll()
+        for (i, p) in parts.enumerated() {
+            let u = AVSpeechUtterance(string: p.text)
+            if voice.useSystemSpokenContent && !override {
+                u.prefersAssistiveTechnologySettings = true
+            } else {
+                var rate = Float(voice.rate)
+                if i == 0 && parts.count > 1 && voice.slowFirstSentence && reading == nil { rate *= 0.92 }
+                u.rate = max(AVSpeechUtteranceMinimumSpeechRate, min(AVSpeechUtteranceMaximumSpeechRate, rate))
+                u.pitchMultiplier = Float(max(0.5, min(2.0, voice.pitch)))
+                u.volume = Float(max(0, min(1, voice.volume)))
+                u.voice = v
+            }
+            u.postUtteranceDelay = i < parts.count - 1 ? max(0, voice.sentencePauseSeconds) : 0
+            utteranceBases[ObjectIdentifier(u)] = p.offset
+            lastUtterance = u
+            synth.speak(u)
         }
-        u.postUtteranceDelay = 0
-        currentUtterance = u
-        synth.speak(u)
     }
 
     fileprivate func utteranceFinished(_ u: AVSpeechUtterance) {
-        guard u === currentUtterance else { return }
+        guard u === lastUtterance else { return }
         finishCurrent(spoken: true)
     }
 
     fileprivate func willSpeak(_ range: NSRange, of u: AVSpeechUtterance) {
-        guard u === currentUtterance, let cur = current else { return }
-        spokenLocation = range.location
+        guard let base = utteranceBases[ObjectIdentifier(u)], let cur = current else { return }
+        let spoken = NSRange(location: base + range.location, length: range.length)
+        let original = currentRewrite?.originalRange(spoken) ?? spoken
+        spokenLocation = original.location
         if let ctx = contexts[cur.id] {
-            readingHighlight = NSRange(location: ctx.baseOffset + range.location, length: range.length)
+            readingHighlight = NSRange(location: ctx.baseOffset + original.location, length: original.length)
         }
     }
 
     private func finishCurrent(spoken: Bool) {
-        if let cur = current { contexts[cur.id] = nil }
+        if let cur = current { contexts[cur.id] = nil; voiceOverrides[cur.id] = nil }
+        utteranceBases.removeAll()
+        lastUtterance = nil
+        currentRewrite = nil
         clearReading()
         spokenLocation = 0
         if let cur = current {
@@ -220,7 +270,6 @@ final class SpeechCenter: NSObject, ObservableObject {
             }
         }
         current = nil
-        currentUtterance = nil
         gapTask?.cancel()
         let gap = voice.gapSeconds
         gapTask = Task { [weak self] in

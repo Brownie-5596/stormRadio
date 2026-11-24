@@ -86,57 +86,104 @@ public extension AlertPhraser {
         Spoken.clock(d, use24Hour: options.use24Hour, sayAMPM: options.sayAMPM, timeZone: ctx.timeZone)
     }
 
-    func basisWord(_ b: ThreatBasis, source: String?) -> String {
-        switch b {
-        case .observed:
-            if let s = source, sourceIsShortNoun(s) { return "observed by \(s)" }
-            return "observed"
-        case .radarIndicated: return "indicated by radar"
-        case .radarConfirmed: return "confirmed by radar"
-        case .possible: return "possible"
-        case .unknown: return ""
-        }
+    /// ", reported by trained weather spotters" when the SOURCE names someone.
+    func reportedBy(_ a: WeatherAlert) -> String {
+        guard let src = a.source, src.kind == .reporter, let who = src.who else { return "" }
+        return ", reported by \(who)"
     }
 
     func changeSentence(_ c: AlertChange, _ a: WeatherAlert, _ ctx: AlertContext) -> String? {
-        let src = a.spokenSource
+        func size(_ h: Double) -> String { Spoken.hail(h, style: options.hailStyle).replacingOccurrences(of: " hail", with: "") }
         switch c {
         case .extended(let to): return "It has been extended until \(clock(to, ctx))"
         case .shortened(let to): return "It now ends at \(clock(to, ctx))"
         case .hail(let from, let to, let basis):
             guard let t = to else { return "Hail is no longer mentioned" }
-            let size = Spoken.hail(t, style: options.hailStyle).replacingOccurrences(of: " hail", with: "")
-            let b = basisWord(basis, source: src)
-            guard let f = from else { return "It now includes \(size) hail\(b.isEmpty ? "" : ", \(b)")" }
-            return "Hail \(t > f ? "increased" : "decreased") to \(size)\(b.isEmpty ? "" : ", \(b)")"
-        case .hailBasis(let b): return "Hail has now been \(basisWord(b, source: src))"
+            let observed = basis == .observed ? ", now observed\(reportedBy(a))" : ""
+            guard let f = from else {
+                return basis == .observed ? "Now observed \(hailPhrase(t))\(reportedBy(a))"
+                                          : "Now \(basis == .radarIndicated ? "radar indicated " : "")\(hailPhrase(t))"
+            }
+            return "Hail size \(t > f ? "increased" : "lowered") to \(size(t))\(observed)"
+        case .hailBasis: return "Hail has now been observed\(reportedBy(a))"
         case .wind(let from, let to, let basis):
-            guard let t = to else { return "Damaging wind is no longer mentioned" }
-            let b = basisWord(basis, source: src)
-            guard let f = from else { return "It now includes \(t) mile per hour wind gusts\(b.isEmpty ? "" : ", \(b)")" }
-            return "Wind gusts \(t > f ? "increased" : "decreased") to \(t) miles per hour\(b.isEmpty ? "" : ", \(b)")"
-        case .windBasis(let b): return "Damaging winds have now been \(basisWord(b, source: src))"
+            guard let t = to else { return "Damaging winds are no longer mentioned" }
+            let observed = basis == .observed ? ", now observed\(reportedBy(a))" : ""
+            guard let f = from else {
+                return basis == .observed ? "Now observed \(Spoken.windAdjective(t)) wind gusts\(reportedBy(a))"
+                                          : "Now \(basis == .radarIndicated ? "radar indicated " : "")\(Spoken.windAdjective(t)) wind gusts"
+            }
+            return "Wind gusts \(t > f ? "increased" : "lowered") to \(t) miles per hour\(observed)"
+        case .windBasis: return "Damaging winds have now been observed\(reportedBy(a))"
         case .tornado(let from, let to):
+            let lower = AlertChange.tornadoRank(from) > AlertChange.tornadoRank(to)
             switch to {
-            case .observed: return "A tornado has now been observed" + (src.map { sourceIsShortNoun($0) ? " by \($0)" : ". Source: \($0)" } ?? "")
-            case .radarConfirmed: return "A tornado has now been confirmed by radar"
-            case .radarIndicated:
-                return AlertChange.tornadoRank(from) > AlertChange.tornadoRank(to) ? "The tornado is now radar indicated rather than observed" : "A tornado is now indicated by radar"
+            case .observed:
+                if a.source?.kind == .radarConfirmed { return "The tornado is now radar confirmed" }
+                return "The tornado is now confirmed\(reportedBy(a))"
+            case .radarConfirmed: return "The tornado is now radar confirmed"
+            case .radarIndicated, .radarAndGauge:
+                return lower ? "The tornado is no longer confirmed. It is now radar indicated" : "Now a radar indicated tornado"
             case .possible:
-                return AlertChange.tornadoRank(from) > AlertChange.tornadoRank(to) ? "The tornado threat was lowered to possible" : "A tornado is now possible"
+                return lower ? "The tornado threat was lowered to possible" : "A tornado is now possible"
             case .unknown: return "A tornado is no longer mentioned"
             }
         case .damage(let from, let to):
-            if to == .none || to == .base { return "The \(from.spoken) damage tag was removed" }
+            if a.event == "Tornado Warning" {
+                // Tornado damage tags are said as PDS / emergency.
+                if from == .catastrophic && to == .considerable { return "The tornado emergency has ended. It remains a particularly dangerous situation" }
+                if from == .catastrophic { return "The tornado emergency has ended" }
+                if from == .considerable && to < from { return "It is no longer a particularly dangerous situation" }
+                return nil // raising is said by "This is now a particularly dangerous situation / tornado emergency"
+            }
+            if to == .none || to == .base { return "The \(from.spoken) damage threat was removed" }
             return to > from ? "The damage threat was raised to \(to.spoken)" : "The damage threat was lowered to \(to.spoken)"
-        case .becamePDS: return "It is now a particularly dangerous situation"
-        case .becameEmergency: return a.isTornadoEmergency ? "It is now a tornado emergency" : "It is now an emergency"
+        case .becamePDS: return "This is now a particularly dangerous situation"
+        case .becameEmergency:
+            if a.isTornadoEmergency { return "This is now a tornado emergency" + (a.emergencyArea.map { " for \($0)" } ?? "") }
+            if a.isFlashFloodEmergency { return "This is now a flash flood emergency" + (a.emergencyArea.map { " for \($0)" } ?? "") }
+            return "This is now an emergency"
         case .areaReduced(let pct):
             return "Its area was reduced by about \(pct) percent"
         case .areaExpanded: return "Its area was expanded"
         case .areasAdded(let names): return "It now also includes \(Spoken.list(Array(names.prefix(options.maxCounties))))"
         case .areasRemoved(let names): return "It no longer includes \(Spoken.list(Array(names.prefix(options.maxCounties))))"
         }
+    }
+
+    /// Lead-in for re-reading a warning that got worse: "Update on the tornado warning 5 miles west. The tornado is now
+    /// confirmed, reported by the public." Empty for an emergency, which leads with "Tornado emergency for ...!" itself.
+    func updateLead(_ a: WeatherAlert, changes: [AlertChange], _ ctx: AlertContext) -> String? {
+        if changes.contains(.becameEmergency) { return nil }
+        let said = changes.filter { c in
+            switch c {
+            case .becamePDS: return options.pdsStyle == .spelledOut ? false : true // spelled-out PDS opens the warning itself
+            case .damage: return !changes.contains(.becamePDS)
+            default: return true
+            }
+        }
+        return Spoken.joinSentences(["Update on \(reference(a, ctx))"] + said.sorted { $0.importance > $1.importance }.compactMap { changeSentence($0, a, ctx) })
+    }
+
+    /// Compact message for a warning that got worse: what changed, where the storm is now, the path and the expiration.
+    /// "Update on the tornado warning 10 miles southwest. The tornado is now radar confirmed. At 9:17 PM, a confirmed
+    /// tornado was located 5 miles southeast of Hominy, moving northeast at 40 miles per hour. It expires in 28 minutes, at 9:45."
+    func escalationText(_ a: WeatherAlert, changes: [AlertChange], _ ctx: AlertContext) -> String {
+        var s: [String] = []
+        if let pre = prefixSentence(a), options.pdsStyle == .spelledOut || a.isEmergency { s.append(pre) }
+        if let lead = updateLead(a, changes: changes, ctx) { s.append(lead) }
+        if let sit = situationFragment(a) { s.append(sit) } else if let st = stormFragment(a, ctx) { s.append(st) }
+        if let p = pathFragment(ctx) { s.append(p) }
+        if let e = shortExpires(a, ctx) { s.append(e) }
+        return Spoken.joinSentences(s)
+    }
+
+    /// "Southeastern Pawnee County" from "THE TORNADO WARNING FOR SOUTHEASTERN PAWNEE COUNTY IS CANCELLED".
+    func cancelledArea(_ headline: String) -> String? {
+        guard let re = try? NSRegularExpression(pattern: "FOR (.+?) (?:IS|ARE|HAS BEEN|HAVE BEEN|WILL BE) CANCEL", options: [.caseInsensitive]),
+              let m = re.firstMatch(in: headline, range: NSRange(headline.startIndex..., in: headline)),
+              let r = Range(m.range(at: 1), in: headline) else { return nil }
+        return Spoken.titleCaseArea(String(headline[r]).replacingOccurrences(of: "...", with: ", "))
     }
 
     func shortExpires(_ a: WeatherAlert, _ ctx: AlertContext) -> String? {
@@ -149,7 +196,7 @@ public extension AlertPhraser {
 
     func updateText(_ a: WeatherAlert, changes: [AlertChange], _ ctx: AlertContext) -> String {
         var s = ["Update on \(reference(a, ctx))"]
-        s += changes.compactMap { changeSentence($0, a, ctx) }
+        s += changes.sorted { $0.importance > $1.importance }.compactMap { changeSentence($0, a, ctx) }
         if !changes.contains(where: { if case .extended = $0 { return true }; return false }), let e = shortExpires(a, ctx) { s.append(e) }
         return Spoken.joinSentences(s)
     }
@@ -169,7 +216,9 @@ public extension AlertPhraser {
 
     func partialCancelText(_ a: WeatherAlert, cancel: WeatherAlert, changes: [AlertChange], _ ctx: AlertContext) -> String {
         var s: [String] = []
-        if let h = cancel.nwsHeadline {
+        if let h = cancel.nwsHeadline, let area = cancelledArea(h) {
+            s.append("Part of \(reference(a, ctx)) was cancelled, for \(area)")
+        } else if let h = cancel.nwsHeadline {
             s.append("Part of \(reference(a, ctx)) was cancelled. \(Spoken.sentenceCase(h))")
         } else {
             s.append("Part of \(reference(a, ctx)) was cancelled")
@@ -213,8 +262,8 @@ public extension AlertPhraser {
         case "Tornado Warning": desc = "the tornado warned storm"
         case "Severe Thunderstorm Warning":
             var threats: [String] = []
-            if let h = a.maxHailInches { threats.append(Spoken.hail(h, style: options.hailStyle)) }
             if let w = a.maxWindMPH { threats.append("\(w) mile per hour winds") }
+            if let h = a.maxHailInches { threats.append(Spoken.hail(h, style: options.hailStyle)) }
             desc = "the severe thunderstorm" + (threats.isEmpty ? "" : " with \(Spoken.list(threats))")
         default: desc = "the storm in the \(eventName(a))"
         }
@@ -223,11 +272,20 @@ public extension AlertPhraser {
         if let pre = prefixSentence(a) { s.append(pre) }
         s.append("You are in the path of \(desc)")
         if let eta = path.etaMinutes {
-            var arr = "Arrival in about \(Spoken.duration(minutes: max(1, Int(eta.rounded()))))"
-            if let t = path.arrival { arr += ", around \(clock(t, ctx))" }
-            s.append(arr)
+            if eta < 2.5 {
+                s.append("It is arriving now")
+            } else {
+                var arr = "Arrival in about \(Spoken.duration(minutes: max(1, Int(eta.rounded()))))"
+                if let t = path.arrival { arr += ", around \(clock(t, ctx))" }
+                s.append(arr)
+                // Describe the part of the storm that is coming at you (not the nearest point of a long line).
+                if let m = a.motion {
+                    let miles = eta * m.speedMPH / 60
+                    let what = m.points.count > 1 ? "The approaching part of the line" : "The storm"
+                    s.append("\(what) is about \(Spoken.distance(miles)) to the \(Compass.name(for: m.fromDegrees, style: options.compass)), \(motionPhrase(m))")
+                }
+            }
         }
-        if let st = stormFragment(a, ctx) { s.append(st) }
         return Spoken.joinSentences(s)
     }
 }
