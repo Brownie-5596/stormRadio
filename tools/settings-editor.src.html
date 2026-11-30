@@ -102,7 +102,7 @@ const ENUM_FOR_KEY = {
   tone: "tone", mdTone: "tone", watchTone: "tone", outlookTone: "tone",
   distanceMeasure: "distanceMeasure", hailStyle: "hailStyle", compass: "compass",
   areaMode: "areaMode", outlookMinimumRisk: "outlookCategory", threatStyle: "threatStyle", pdsStyle: "pdsStyle",
-  liveAlerts: "mode", damageSurveyMode: "mode",
+  liveAlerts: "mode", damageSurveyMode: "mode", newCountyMode: "mode",
 };
 const LABELS = {
   name: "Profile name", startupSummary: "Summary when monitoring starts",
@@ -131,6 +131,7 @@ const LABELS = {
   hiddenOffices: "Never include offices", pollSeconds: "Check every (s)",
   youtubeAPIKey: "YouTube API key (optional)", liveAlerts: "When a chaser goes live", showSpotters: "Show SpotterNetwork spotters near me",
   spotterRadiusMiles: "Spotters within (mi)", refreshMinutes: "Check chasers every (min)",
+  newCountyMode: "When I drive into a new county (NOAA radio heads-up)", repeaterMiles: "Repeater search radius (mi)",
   // voice
   rate: "Speed (0.3 – 0.65)", pitch: "Pitch (0.6 – 1.6)", volume: "Voice volume (0–1)", toneVolume: "Tone volume (0–1)", voiceIdentifier: "Voice identifier (blank = default)", duckOtherAudio: "Lower music while speaking", interruptSpokenAudio: "Pause podcasts / navigation", gapSeconds: "Pause between messages (s)", customSoundMaxSeconds: "Cut custom sounds off after (s)",
   sentencePauseSeconds: "Pause between sentences (s)", slowFirstSentence: "First sentence a little slower", secondaryVoiceIdentifier: "Second voice for reports & products (identifier, blank = same)",
@@ -369,6 +370,21 @@ function render() {
       ...objectRows(g.chasers, ["list"]),
       el("div", { class: "table-wrap" }, ch),
       el("button", { onclick: () => { g.chasers.list.push({ id: crypto.randomUUID(), name: "", youtubeChannelID: "", otherChannelIDs: [], youtubeHandle: "", xHandle: "", website: "", spotterNetworkName: "", enabled: true }); render(); } }, "Add chaser")));
+    // Radio frequencies: options + my channels.
+    g.radio = Object.assign(structuredClone(DEFAULTS.general.radio), g.radio || {});
+    const rc = el("table");
+    rc.append(el("tr", {}, ["Name", "Frequency (MHz)", "Tone / offset", "Note", ""].map((h) => el("th", {}, h))));
+    g.radio.myChannels.forEach((c, i) => {
+      const cell = (key, ph) => el("td", {}, el("input", { type: "text", value: c[key] || "", placeholder: ph || "", onchange: (e) => { c[key] = e.target.value.trim(); } }));
+      rc.append(el("tr", {}, cell("name", "Chaser channel"), cell("frequency", "146.550"), cell("tone", "141.3"), cell("note"),
+        el("td", {}, el("button", { class: "danger", onclick: () => { g.radio.myChannels.splice(i, 1); render(); } }, "✕"))));
+    });
+    main.append(section("Your radio (NOAA, ham, GMRS)",
+      el("p", { class: "hint" }, "Channels you listen to on a handheld (e.g. a Baofeng UV-5R). NOAA Weather Radio stations are found automatically."),
+      ...objectRows(g.radio, ["myChannels"]),
+      el("h4", {}, "My channels"),
+      el("div", { class: "table-wrap" }, rc),
+      el("button", { onclick: () => { g.radio.myChannels.push({ id: crypto.randomUUID(), name: "", frequency: "", tone: "", note: "" }); render(); } }, "Add channel")));
     // Scanners: options + saved feeds.
     g.scanner = Object.assign(structuredClone(DEFAULTS.general.scanner), g.scanner || {});
     if (!Array.isArray(g.scanner.favorites)) g.scanner.favorites = [];

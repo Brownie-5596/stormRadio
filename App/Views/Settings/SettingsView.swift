@@ -40,6 +40,7 @@ struct SettingsView: View {
                     }
                     NavigationLink { ScannerSettingsView() } label: { Label("Scanners", systemImage: "antenna.radiowaves.left.and.right") }
                     NavigationLink { ChaserSettingsView() } label: { Label("Chasers & streams", systemImage: "video") }
+                    NavigationLink { RadioFrequenciesView() } label: { Label("Radio frequencies (NOAA, ham, GMRS)", systemImage: "radio") }
                     NavigationLink { OfficeFeedSettingsView() } label: { Label("NWS office feed", systemImage: "building.columns") }
                     NavigationLink { CustomLinksView() } label: { Label("My links", systemImage: "link") }
                     NavigationLink { DataSettingsView() } label: { Label("Data sources & polling", systemImage: "arrow.triangle.2.circlepath.circle") }

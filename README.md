@@ -69,6 +69,13 @@ something **changes**.
   app and are turned down while it talks. Prefer Safari? Settings › Scanners › Open Broadcastify in Safari.
 - Shows how many feeds each county has once Storm Radio has learned that state's list (the first time you open a county there).
 
+**Your radio (NOAA, ham, GMRS) — for a handheld like a Baofeng UV-5R**
+- The NOAA Weather Radio stations that broadcast for the county you're in (from the NWS coverage list), best signal first,
+  with WX channel, call sign, power, distance and outages; the Radio tab always shows the local one ("NOAA radio 162.400 (WX2) ·
+  Oklahoma City"). Optional heads-up when you drive into a new county.
+- Ham repeaters near you (RepeaterBook, with offsets and tones) and the county's analog fire/police/EMS frequencies (RadioReference).
+- Chaser and calling channels (146.520, 146.550, 446.000), FRS/GMRS 1–22, MURS and WX1–7, plus your own channels.
+
 **Links**
 - Radio tab › **Links**: one tap to your NWS office, the point forecast, your nearest radar, the HWO / storm report / damage survey text,
   SPC outlooks, MDs, watches, storm reports and mesoanalysis, College of DuPage, Pivotal Weather, IEM, SpotterNetwork and more.
@@ -172,6 +179,8 @@ Older settings files keep working: anything missing is filled in with defaults.
 | YouTube channel feeds (+ optional YouTube Data API key) | Chasers' latest streams and live status |
 | SpotterNetwork positions | Where spotters and chasers are (only those sharing publicly) |
 | Broadcastify | Scanner feeds (web pages; Premium direct audio with your login) |
+| NWS NOAA Weather Radio coverage list | Which transmitters serve each county (built in; can be refreshed) |
+| RepeaterBook / RadioReference | Links: repeaters near you, county frequencies |
 
 Alert downloads are limited to your state + neighbors by default to save cellular data.
 
@@ -212,6 +221,7 @@ swift run stormradio-cli chasers [--key YOUTUBE_API_KEY]         # who's live, l
 ```
 
 The county and NWS office tables (`CountyData.swift`, `NWSOfficeData.swift`) are generated from the Census gazetteer and the
-NWS county/office shapefile tables with `tools/make_county_table.py`.
+NWS county/office shapefile tables with `tools/make_county_table.py`; the NOAA Weather Radio table (`NWRData.swift`) from the
+NWS coverage file with `tools/make_nwr_table.py`.
 
 On a Mac: `brew install xcodegen && xcodegen generate && open StormRadio.xcodeproj`.

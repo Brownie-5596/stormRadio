@@ -861,12 +861,15 @@ public struct GeneralSettings: Codable, Hashable, Sendable {
     public var links: [ResourceLink]
     public var officeFeed: OfficeFeedSettings
     public var chasers: ChaserSettings
+    /// Frequencies for listening on a handheld radio.
+    public var radio: RadioSettings
 
     public init(contactInfo: String = "", mpingAPIKey: String = "", alertPollSeconds: Int = 30, reportPollSeconds: Int = 60,
                 productPollSeconds: Int = 120, afdPollSeconds: Int = 300, limitToNearbyStates: Bool = true, postNotifications: Bool = true,
                 keepAliveAudio: Bool = false, keepScreenOn: Bool = false, pronunciations: [Pronunciation] = [],
                 connectionWarningMinutes: Int = 3, scanner: ScannerSettings = ScannerSettings(), links: [ResourceLink] = [],
-                officeFeed: OfficeFeedSettings = OfficeFeedSettings(), chasers: ChaserSettings = ChaserSettings()) {
+                officeFeed: OfficeFeedSettings = OfficeFeedSettings(), chasers: ChaserSettings = ChaserSettings(),
+                radio: RadioSettings = RadioSettings()) {
         self.contactInfo = contactInfo
         self.mpingAPIKey = mpingAPIKey
         self.alertPollSeconds = alertPollSeconds
@@ -883,6 +886,7 @@ public struct GeneralSettings: Codable, Hashable, Sendable {
         self.links = links
         self.officeFeed = officeFeed
         self.chasers = chasers
+        self.radio = radio
     }
 }
 

@@ -29,6 +29,9 @@ AFDs and storm reports aloud, filtered by a per-profile configuration. See READM
   - `OfficeFeed.swift` — "NWS offices" feed: `OfficeProductKind` groups, `OfficeProduct` (+`setText` → title/summary),
     per-type summaries (warnings via `NWSTextProduct`, headline paragraphs, LSR columns, HWO/AFD), `readableCase` for SHOUTING.
     API: `/products?office=KOUN,KTSA&type=TOR,PNS` — comma lists (a repeated param keeps only the last one).
+  - `RadioFrequencies.swift` + generated `NWRData.swift` (tools/make_nwr_table.py from weather.gov/source/nwr/JS/CCL.js):
+    `NWRCoverage` (county FIPS → transmitters, ranked by watts/distance²; `parseCCL` for the app's "Update" button),
+    `RadioChannels` (WX1–7, 146.52/146.55/446.0, FRS/GMRS, MURS, RepeaterBook/RadioReference links), `RadioSettings`.
   - `DamageSurvey.swift` — PNS damage survey parser (DAT format: Rating / Estimated Peak Wind / Path… / Start Lat/Lon) + speech.
   - `Chasers.swift` — `Chaser`/`ChaserSettings`/`ChaserCatalog` (channel ids checked), YouTube RSS (`feeds/videos.xml`) +
     optional Data API `videos.list` status, title-based live guess, SpotterNetwork positions (`feeds/gr.txt`; phone/email

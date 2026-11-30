@@ -34,6 +34,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var chaserError: String?
     /// Bumped to reload the "latest frame" images.
     @Published var frameRefresh = 0
+    /// NOAA Weather Radio coverage (built-in copy, or a newer one downloaded from the NWS).
+    @Published private(set) var nwr: NWRCoverage = AppModel.loadNWR()
+    private var lastCountyFIPS: String?
     @Published var settingsPresented = false
     @Published private(set) var productsLoading = false
     @Published private(set) var productsUpdated: Date?
@@ -222,6 +225,13 @@ final class AppModel: ObservableObject {
             lastPoll["sun"] = now
             if let a = await monitor.sunsetReminder(now: now) { deliver([a]) }
         }
+        // Driving into a new county: optional heads-up with the local NOAA Weather Radio station.
+        if profile.location.mode == .gps, let c = yourCounty, c.fips != lastCountyFIPS {
+            if lastCountyFIPS != nil, g.radio.newCountyMode != .off {
+                deliver([RadioAnnouncer.countyChange(c, coverage: nwr, point: currentReferencePoint, mode: g.radio.newCountyMode, now: now)])
+            }
+            lastCountyFIPS = c.fips
+        }
         if due("office", every: g.officeFeed.pollSeconds, now: now) {
             lastPoll["office"] = now
             deliver(await monitor.pollOfficeFeed(now: now))
@@ -377,6 +387,43 @@ final class AppModel: ObservableObject {
         }
         say(Announcement(date: Date(), category: .summary, title: "\(p.title ?? p.name) · NWS \(name)", spokenText: text,
                          detailText: p.text ?? "", priority: 3, notify: false, link: p.webPage, kind: p.code))
+    }
+
+    // MARK: Radio frequencies
+
+    /// The NOAA Weather Radio station you'll most likely hear best where you are.
+    var localNWR: NWRTransmitter? {
+        guard let c = yourCounty else { return nil }
+        return nwr.best(forCounty: c.fips, near: currentReferencePoint)
+    }
+
+    nonisolated private static var nwrCacheURL: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("nwr-coverage.json")
+    }
+
+    nonisolated private static func loadNWR() -> NWRCoverage {
+        guard let data = try? Data(contentsOf: nwrCacheURL), let c = try? JSONDecoder().decode(NWRCoverage.self, from: data),
+              c.transmitters.count > 500 else { return .bundled }
+        return c
+    }
+
+    /// Downloads the current NOAA Weather Radio list (about 2.5 MB) from the NWS.
+    func updateNWR() async -> String {
+        do {
+            var req = URLRequest(url: NWRCoverage.sourceURL)
+            req.setValue("StormRadio/1.0 (personal storm alert app)", forHTTPHeaderField: "User-Agent")
+            let (data, _) = try await URLSession.shared.data(for: req)
+            let fresh = NWRCoverage.parseCCL(String(decoding: data, as: UTF8.self))
+            guard fresh.transmitters.count > 500 else { return "The NWS list looked incomplete, so the old one was kept." }
+            nwr = fresh
+            let url = Self.nwrCacheURL
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if let out = try? JSONEncoder().encode(fresh) { try? out.write(to: url, options: .atomic) }
+            let down = fresh.transmitters.values.filter(\.isOutOfService).count
+            return "Updated: \(fresh.transmitters.count) transmitters, \(down) out of service."
+        } catch {
+            return "Couldn't download the list: \(error.localizedDescription)"
+        }
     }
 
     // MARK: Chasers

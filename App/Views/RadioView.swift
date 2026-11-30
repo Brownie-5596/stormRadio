@@ -93,6 +93,12 @@ struct RadioView: View {
             if let sun = sunLine {
                 Label(sun.text, systemImage: sun.icon).font(.caption).foregroundStyle(.orange)
             }
+            if let t = model.localNWR {
+                Label("NOAA radio \(t.frequency)\(t.weatherChannel.map { " (\($0))" } ?? "") · \(t.site)\(t.isOutOfService ? " · out of service" : "")",
+                      systemImage: "radio")
+                    .font(.caption)
+                    .foregroundStyle(t.isOutOfService ? Color.red : Color.blue)
+            }
             if model.isSnoozed, let until = model.snoozedUntil {
                 HStack {
                     Image(systemName: "moon.zzz")
@@ -170,6 +176,10 @@ struct RadioView: View {
             .buttonStyle(.plain)
             NavigationLink { LinksView() } label: {
                 BigButtonLabel(title: "Links", icon: "link", color: .blue)
+            }
+            .buttonStyle(.plain)
+            NavigationLink { RadioFrequenciesView() } label: {
+                BigButtonLabel(title: "Your radio (NOAA, ham)", icon: "radio", color: .mint)
             }
             .buttonStyle(.plain)
             Menu {
