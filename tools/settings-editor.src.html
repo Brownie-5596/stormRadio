@@ -96,6 +96,8 @@ const ENUMS = {
   outlookCategory: [["NONE","None"],["TSTM","General thunder"],["MRGL","Marginal (1)"],["SLGT","Slight (2)"],["ENH","Enhanced (3)"],["MDT","Moderate (4)"],["HIGH","High (5)"]],
   threatStyle: [["traditional","Traditional (\"radar indicated tornado\")"],["sentences","Full sentences (\"a tornado was indicated by radar\")"],["tags","Tags (\"tornado: radar indicated\")"]],
   pdsStyle: [["abbreviated","\"P D S tornado warning\""],["spelledOut","\"This is a particularly dangerous situation\""]],
+  priorityMode: [["talkOver","Talk over (a feed with traffic turns the ones below it down)"],["fixed","Top loudest (the others quieter all the time)"],["equal","All equal"]],
+  saver: [["off","Off"],["cellular","On cellular (and in Low Data Mode)"],["always","Always"]],
 };
 const ENUM_FOR_KEY = {
   mode: "mode", mdMode: "mode", watchMode: "mode", outlookMode: "mode",
@@ -103,6 +105,7 @@ const ENUM_FOR_KEY = {
   distanceMeasure: "distanceMeasure", hailStyle: "hailStyle", compass: "compass",
   areaMode: "areaMode", outlookMinimumRisk: "outlookCategory", threatStyle: "threatStyle", pdsStyle: "pdsStyle",
   liveAlerts: "mode", damageSurveyMode: "mode", newCountyMode: "mode",
+  priorityMode: "priorityMode", saver: "saver",
 };
 const LABELS = {
   name: "Profile name", startupSummary: "Summary when monitoring starts",
@@ -144,7 +147,18 @@ const LABELS = {
   connectionWarningMinutes: "Warn if no alert data for (min, 0 = off)",
   // scanners
   pauseDuringSpeech: "Pause scanner while Storm Radio talks", nearbyMiles: "Nearby counties within (mi)", openInSafari: "Open Broadcastify in Safari",
+  priorityMode: "Several feeds at once", duckVolume: "Turn lower feeds down to (0–1) while a higher one talks",
+  backgroundVolume: "'Top loudest': the others at (0–1)", activityThreshold: "Talking detection level (0.005 sensitive – 0.08 ignores hiss)",
+  // data & home screen
+  saver: "Data Saver", officeFeedInBackground: "Keep the NWS office feed updated in the background", autoFrames: "New chaser frames on every check",
+  flashBanner: "Flash new warnings at the top of the screen", flashMinimumPriority: "…only priority at least (1–10)", ticker: "Scrolling ticker of alerts in range",
 };
+const QUICK_ACTIONS = [
+  ["repeatLast", "Repeat last"], ["stopTalking", "Stop talking"], ["nearbyAlerts", "Nearby alerts"], ["snooze", "Snooze"], ["refresh", "Refresh now"],
+  ["stormReports", "Storm reports"], ["latestMD", "Latest MD"], ["nearestMD", "Nearest MD"], ["watches", "SPC watches"], ["day1", "Day 1 outlook"],
+  ["day2", "Day 2 outlook"], ["afd", "Forecast discussion"], ["hwo", "Weather outlook"], ["scanners", "Scanners"], ["mixer", "Scanner mixer"],
+  ["radio", "Your radio"], ["links", "Links"], ["products", "Products"], ["chasers", "Chasers"], ["settings", "Settings"],
+];
 const SECTIONS = [
   ["location", "Location & area"], ["alertRules", "Warnings & watches"], ["otherAlertsRule", "Other alert types (not listed)"],
   ["template", "Message builder"], ["phrasing", "Wording"], ["updates", "Updates, cancels & entering warnings"],
@@ -342,6 +356,30 @@ function render() {
     const g = settings.general;
     if (!Array.isArray(g.pronunciations)) g.pronunciations = [];
     main.append(section("Data sources, polling & background", ...objectRows(g, ["pronunciations", "links"])));
+    // Data Saver.
+    g.data = Object.assign(structuredClone(DEFAULTS.general.data), g.data || {});
+    main.append(section("Data Saver",
+      el("p", { class: "hint" }, "Alerts are never slowed down. While saving, reports, SPC products, forecasts and chaser checks run less often, and things you aren't looking at don't load."),
+      ...objectRows(g.data)));
+    // Home screen: buttons, flash, ticker.
+    g.display = Object.assign(structuredClone(DEFAULTS.general.display), g.display || {});
+    const qa = el("table");
+    qa.append(el("tr", {}, el("th", {}, "Radio tab buttons, in order"), el("th"), el("th")));
+    g.display.quickButtons.forEach((id, i) => {
+      const name = (QUICK_ACTIONS.find(([v]) => v === id) || [id, id])[1];
+      qa.append(el("tr", {}, el("td", {}, name),
+        el("td", {}, el("button", { disabled: i === 0, title: "Move up", onclick: () => {
+          const b = g.display.quickButtons; [b[i - 1], b[i]] = [b[i], b[i - 1]]; render(); } }, "↑")),
+        el("td", {}, el("button", { class: "danger", title: "Remove", onclick: () => { g.display.quickButtons.splice(i, 1); render(); } }, "✕"))));
+    });
+    const addQA = el("select", {}, el("option", { value: "" }, "Add a button…"),
+      ...QUICK_ACTIONS.filter(([v]) => !g.display.quickButtons.includes(v)).map(([v, t]) => el("option", { value: v }, t)));
+    addQA.onchange = () => { if (addQA.value) { g.display.quickButtons.push(addQA.value); render(); } };
+    main.append(section("Home screen, flash & ticker",
+      ...objectRows(g.display, ["quickButtons"]),
+      el("div", { class: "table-wrap" }, qa),
+      el("div", { class: "row" }, addQA),
+      el("p", { class: "hint" }, "Everything else is under More on the Radio tab.")));
     // NWS office feed.
     g.officeFeed = Object.assign(structuredClone(DEFAULTS.general.officeFeed), g.officeFeed || {});
     const KIND_LABELS = { warnings: "Warnings (automated)", statements: "Warning updates", special: "Special weather statements",
@@ -367,7 +405,7 @@ function render() {
     });
     main.append(section("Chasers & streams",
       el("p", { class: "hint" }, "The app finds channel ids for you when you add a chaser by @handle (Chasers tab › settings). Here you can paste one: it's the UC… part of a youtube.com/channel/ link."),
-      ...objectRows(g.chasers, ["list"]),
+      ...objectRows(g.chasers, ["list", "knownDefaults"]),
       el("div", { class: "table-wrap" }, ch),
       el("button", { onclick: () => { g.chasers.list.push({ id: crypto.randomUUID(), name: "", youtubeChannelID: "", otherChannelIDs: [], youtubeHandle: "", xHandle: "", website: "", spotterNetworkName: "", enabled: true }); render(); } }, "Add chaser")));
     // Radio frequencies: options + my channels.
@@ -396,11 +434,35 @@ function render() {
         el("td", {}, el("input", { type: "text", value: f.url, onchange: (e) => { f.url = e.target.value.trim(); } })),
         el("td", {}, el("button", { class: "danger", onclick: () => { g.scanner.favorites.splice(i, 1); render(); } }, "✕"))));
     });
+    if (!Array.isArray(g.scanner.lineup)) g.scanner.lineup = [];
+    if (!Array.isArray(g.scanner.accounts)) g.scanner.accounts = [];
+    const head = feeds.querySelector("tr");
+    head.insertBefore(el("th", {}, "Usual lineup"), head.lastChild);
+    [...feeds.querySelectorAll("tr")].slice(1).forEach((tr, i) => {
+      const f = g.scanner.favorites[i];
+      tr.insertBefore(el("td", {}, el("input", { type: "checkbox", checked: g.scanner.lineup.includes(f.url), onchange: (e) => {
+        g.scanner.lineup = g.scanner.lineup.filter((u) => u !== f.url).concat(e.target.checked ? [f.url] : []);
+      } })), tr.lastChild);
+    });
+    const accts = el("table");
+    accts.append(el("tr", {}, el("th", {}, "Name"), el("th", {}, "Link"), el("th", {}, "States (blank = everywhere)"), el("th")));
+    g.scanner.accounts.forEach((a, i) => {
+      accts.append(el("tr", {},
+        el("td", {}, el("input", { type: "text", value: a.name, onchange: (e) => { a.name = e.target.value; } })),
+        el("td", {}, el("input", { type: "text", value: a.url, onchange: (e) => { a.url = e.target.value.trim(); } })),
+        el("td", {}, listInput(a.states || [], false, (nv) => { a.states = nv.filter((x) => x.length === 2); })),
+        el("td", {}, el("button", { class: "danger", onclick: () => { g.scanner.accounts.splice(i, 1); render(); } }, "✕"))));
+    });
     main.append(section("Scanners",
-      ...objectRows(g.scanner, ["favorites"]),
+      ...objectRows(g.scanner, ["favorites", "lineup", "accounts"]),
       el("h4", {}, "Saved feeds"),
       el("div", { class: "table-wrap" }, feeds),
-      el("button", { onclick: () => { g.scanner.favorites.push({ id: crypto.randomUUID(), name: "", url: "https://www.broadcastify.com/listen/feed/" }); render(); } }, "Add feed")));
+      el("button", { onclick: () => { g.scanner.favorites.push({ id: crypto.randomUUID(), name: "", url: "https://www.broadcastify.com/listen/feed/" }); render(); } }, "Add feed"),
+      el("p", { class: "hint" }, "Usual lineup: the feeds \"Play my usual lineup\" starts together in the mixer (top of the list = most important)."),
+      el("h4", {}, "Local scanner news accounts"),
+      el("p", { class: "hint" }, "Accounts that post what's on the scanner (like Omaha Scanner on X). Shown on the Scanners page in their states."),
+      el("div", { class: "table-wrap" }, accts),
+      el("button", { onclick: () => { g.scanner.accounts.push({ id: crypto.randomUUID(), name: "", url: "https://x.com/", states: [] }); render(); } }, "Add account")));
     // Your own links.
     if (!Array.isArray(g.links)) g.links = [];
     const links = el("table");

@@ -21,7 +21,10 @@ AFDs and storm reports aloud, filtered by a per-profile configuration. See READM
   - `Counties.swift` + generated `CountyData.swift` (Census 2020 gazetteer via `tools/make_county_table.py`; 2020 keeps CT's
     8 counties, matching NWS/scanner sites): `CountyDirectory` lookups by FIPS, UGC (`OKC027`), SAME (`040027`), distance, name.
   - `Scanners.swift` — `Broadcastify` URLs (state page = `/listen/stid/<state FIPS>`, county page = `/listen/ctid/<RR id>`),
-    `harvestScript` (JS run on a state page → county links), `ScannerDirectory` (learned ctids, saved by the app), `ScannerFeed`.
+    `harvestScript` (JS run on a state page → county links), `ScannerDirectory` (learned ctids, saved by the app), `ScannerFeed`,
+    mixer rules (`FeedCategory` from feed names, `ScannerPriorityMode`, `ScannerMixer.volumes` = talk-over ducking), `ScannerAccount`.
+  - `Preferences.swift` — `DataSettings`/`DataPlan` (Data Saver intervals; alerts never slowed), `QuickAction` (Radio tab buttons),
+    `DisplaySettings` (flash banner, ticker, button order).
   - `ResourceLinks.swift` — built-in link templates (all checked to load) + `{placeholder}` filling, IEM event page URL.
   - `HazardousWeatherOutlook.swift` — HWO parser (segments by UGC, day one / days 2–7 / spotter statement), spoken text.
   - `Awareness.swift` — `ConnectionWatch` (no-data warning), `SunTimes` (NOAA sunrise/sunset).
@@ -34,8 +37,10 @@ AFDs and storm reports aloud, filtered by a per-profile configuration. See READM
     `RadioChannels` (WX1–7, 146.52/146.55/446.0, FRS/GMRS, MURS, RepeaterBook/RadioReference links), `RadioSettings`.
   - `DamageSurvey.swift` — PNS damage survey parser (DAT format: Rating / Estimated Peak Wind / Path… / Start Lat/Lon) + speech.
   - `Chasers.swift` — `Chaser`/`ChaserSettings`/`ChaserCatalog` (channel ids checked), YouTube RSS (`feeds/videos.xml`) +
-    optional Data API `videos.list` status, title-based live guess, SpotterNetwork positions (`feeds/gr.txt`; phone/email
-    dropped), `ChaserMonitor` actor (go-live announcements). Don't use YouTube's private/innertube APIs.
+    optional Data API `videos.list` status, title-based live guess (0 views = scheduled, not live), SpotterNetwork positions
+    (`feeds/gr.txt`; phone/email dropped), `ChaserMonitor` actor (go-live announcements, `refreshPositions` for the map).
+    Built-in chasers added later reach old settings once via `ChaserSettings.knownDefaults` + `mergeNewDefaults()` (called by
+    `AppSettings.normalize()`). Don't use YouTube's private/innertube APIs.
   - `SpeechText.swift` — `SpeechRewriter` (pronunciations + weather jargon with position mapping for highlights), sentence splitter.
   - `ToneSynth.swift` — built-in tones generated as PCM. `ToneID` is string-backed; `custom:<file>` = user sound in Documents/Sounds
     (played by the app's `TonePlayer` via AVAudioPlayer, falls back to double beep if missing).
@@ -47,9 +52,13 @@ AFDs and storm reports aloud, filtered by a per-profile configuration. See READM
   Settings › Replay a real past event (`ReplayView`) runs `PastEvent`s through a separate `StormMonitor`. `AppModel` (@MainActor) owns the monitor loop, `SpeechCenter` (priority queue, interrupts,
   AVSpeechSynthesizer, audio session ducking), `TonePlayer` (AVAudioEngine + silent keep-alive), `LocationService`, `NotificationService`, `Storage`.
   `ScannerService` keeps ONE persistent `WKWebView` (parked invisibly in the window when the sheet closes so audio continues),
-  learns Broadcastify county IDs from state pages, plays direct streams with AVPlayer, and pauses/ducks during speech
-  (`SpeechCenter.onActivityChanged`). While it plays, `SpeechCenter.holdSession` keeps the audio session active and never
+  learns Broadcastify county IDs from state pages, plays direct streams in a mixer (one AVPlayer per `MixerChannel`, priority
+  order = array order; `ScannerMixer.swift` meters each with an MTAudioProcessingTap; a 0.15 s timer applies
+  `ScannerMixer.volumes`), and pauses/ducks during speech (`SpeechCenter.onActivityChanged`). While it plays, `SpeechCenter.holdSession` keeps the audio session active and never
   deactivates/reconfigures it (that would stop the scanner). `App/Intents/StormRadioShortcuts.swift` = Siri/App Shortcuts using `AppModel.shared`.
+  Radio tab: `QuickButtonGrid` + `MoreActionsSheet`, `AlertTicker`, and `FlashBanner` (overlay in `ContentView`, set via
+  `AppModel.flash` in `deliver()`) live in `HomeWidgets.swift`. Data Saver: `NetworkWatch` (NWPathMonitor) → `AppModel.savingData`;
+  views set `officeFeedVisible` / `chasersVisible` / `mapChasersVisible` so hidden feeds don't download.
   Broadcastify Premium: login in `KeychainStore`; `playPremium` streams `audio.broadcastify.com/<feed>.mp3` with a Basic auth
   header via `AVURLAsset` option `AVURLAssetHTTPHeaderFieldsKey`. `ChasersViews.swift` (tab, live tiles with
   `hqdefault_live.jpg?r=<frameRefresh>`, watch sheet), `OfficeFeedViews.swift` (timeline, detail, damage survey map).

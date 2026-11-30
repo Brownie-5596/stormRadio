@@ -75,15 +75,28 @@ public struct ChaserSettings: Codable, Hashable, Sendable {
     public var showSpotters: Bool
     public var spotterRadiusMiles: Double
     public var refreshMinutes: Int
+    /// Built-in chasers this settings file already knew about (newer built-ins are added once).
+    public var knownDefaults: [String]
 
     public init(list: [Chaser] = ChaserCatalog.defaults, youtubeAPIKey: String = "", liveAlerts: AnnounceMode = .off,
-                showSpotters: Bool = true, spotterRadiusMiles: Double = 150, refreshMinutes: Int = 4) {
+                showSpotters: Bool = true, spotterRadiusMiles: Double = 150, refreshMinutes: Int = 4,
+                knownDefaults: [String] = ChaserCatalog.defaults.map(\.id)) {
         self.list = list
         self.youtubeAPIKey = youtubeAPIKey
         self.liveAlerts = liveAlerts
         self.showSpotters = showSpotters
         self.spotterRadiusMiles = spotterRadiusMiles
         self.refreshMinutes = refreshMinutes
+        self.knownDefaults = knownDefaults
+    }
+
+    /// Adds built-in chasers added in newer versions (once; removing one later keeps it removed).
+    public mutating func mergeNewDefaults() {
+        let known = Set(knownDefaults)
+        for c in ChaserCatalog.defaults where !known.contains(c.id) && !list.contains(where: { $0.id == c.id }) {
+            list.append(c)
+        }
+        knownDefaults = ChaserCatalog.defaults.map(\.id)
     }
 }
 
@@ -101,7 +114,21 @@ public enum ChaserCatalog {
         Chaser(id: "john-mckinney", name: "John McKinney", youtubeChannelID: "UCWMRFAo3Cvd7W8yQpQwsOQA", youtubeHandle: "johnmckinneywx"),
         Chaser(id: "max-velocity", name: "Max Velocity", youtubeChannelID: "UCvBVK2ymNzPLRJrgip2GeQQ", youtubeHandle: "MaxVelocityWX", spotterNetworkName: "-"),
         Chaser(id: "ryan-hall", name: "Ryan Hall, Y'all", youtubeChannelID: "UCJHAT3Uvv-g3I8H3GhHWV7w", youtubeHandle: "RyanHallYall", spotterNetworkName: "-"),
+        Chaser(id: "stormrunner-media", name: "StormRunner Media (Garrett Thompson)", youtubeChannelID: "UCBmOfiL9LC3dT4Ps2veVCoQ",
+               youtubeHandle: "stormrunnermedia", spotterNetworkName: "Garrett Thompson"),
+        Chaser(id: "live-storms-media", name: "Live Storms Media", youtubeChannelID: "UC1nJElGcVcTpeZJVyxEbzJw", youtubeHandle: "LiveStormsMedia",
+               spotterNetworkName: "-"),
+        Chaser(id: "tornado-titans", name: "Tornado Titans", youtubeChannelID: "UCri9Wr8e5rjVNeIwIQVhWcA", youtubeHandle: "TornadoTitans",
+               spotterNetworkName: "-"),
+        Chaser(id: "severe-studios", name: "Severe Studios", youtubeChannelID: "UCBtR7ynKM9odz-PW_7uyzDw", youtubeHandle: "SevereStudios",
+               spotterNetworkName: "-"),
+        Chaser(id: "aaron-jayjack", name: "Aaron Jayjack", youtubeChannelID: "UC8QZ-OIqfWKek1CpMvs2O3g", youtubeHandle: "AaronJayjack"),
+        Chaser(id: "bryce-shelton", name: "Bryce Shelton", youtubeChannelID: "UCx5mbcG1iid4mjGz2eskLKw", youtubeHandle: "BryceShelton"),
     ]
+
+    /// The built-ins of the first version with chasers (used to add newer ones to older settings files).
+    public static let firstReleaseIDs = ["reed-timmer", "brandon-copic", "connor-croff", "corey-gerken", "vince-waelti", "tornado-paigeyy",
+                                         "freddy-mckinney", "john-mckinney", "max-velocity", "ryan-hall"]
 }
 
 // MARK: - YouTube
@@ -122,6 +149,8 @@ public struct YouTubeVideo: Codable, Hashable, Identifiable, Sendable {
     public var scheduledStart: Date?
     public var actualStart: Date?
     public var viewers: Int?
+    /// View count from the channel feed (0 for a stream that hasn't started yet).
+    public var views: Int?
 
     public var watchURL: URL { URL(string: "https://www.youtube.com/watch?v=\(id)")! }
     public var thumbnailURL: URL { URL(string: "https://i.ytimg.com/vi/\(id)/hqdefault.jpg")! }
@@ -151,7 +180,11 @@ public enum YouTubeFeed {
             let channel = tag("yt:channelId", in: chunk) ?? ""
             let title = unescape(tag("title", in: chunk) ?? "")
             let isShort = chunk.contains("/shorts/")
-            out.append(YouTubeVideo(id: id, channelID: channel, title: title, published: published, isShort: isShort))
+            var v = YouTubeVideo(id: id, channelID: channel, title: title, published: published, isShort: isShort)
+            if let r = chunk.range(of: "<media:statistics views=\""), let end = chunk[r.upperBound...].firstIndex(of: "\"") {
+                v.views = Int(chunk[r.upperBound..<end])
+            }
+            out.append(v)
         }
         return out.sorted { $0.published > $1.published }
     }
@@ -209,10 +242,13 @@ public enum YouTubeFeed {
         }
     }
 
-    /// Without an API key: a stream titled "LIVE" from the last 8 hours is probably still on.
+    /// Without an API key, from the channel feed: a "LIVE" stream nobody has watched yet is a scheduled one (a chaser can
+    /// have several scheduled), one from the last 8 hours with views is probably on now, older ones are over.
     public static func guess(_ v: YouTubeVideo, now: Date) -> LiveStatus {
         guard v.titleSaysLive else { return .none }
-        return now.timeIntervalSince(v.published) < 8 * 3600 ? .live : .ended
+        let age = now.timeIntervalSince(v.published)
+        if v.views == 0 && age < 7 * 86_400 { return .upcoming }
+        return age < 8 * 3600 ? .live : .ended
     }
 }
 
@@ -345,9 +381,17 @@ public struct ChaserState: Identifiable, Sendable {
     public var lastError: String?
 
     public var id: String { chaser.id }
-    public var live: YouTubeVideo? { videos.first { $0.status == .live } }
+    /// The stream they're on now. With several (or a scheduled one listed first), the one people are actually watching.
+    public var live: YouTubeVideo? {
+        videos.filter { $0.status == .live }.max { a, b in
+            (a.viewers ?? -1, a.views ?? -1, a.published) < (b.viewers ?? -1, b.views ?? -1, b.published)
+        }
+    }
+    /// Their next scheduled stream (ones that were due more than 2 hours ago and never started are ignored).
     public var upcoming: YouTubeVideo? {
-        videos.filter { $0.status == .upcoming }.min { ($0.scheduledStart ?? .distantFuture) < ($1.scheduledStart ?? .distantFuture) }
+        let cutoff = Date().addingTimeInterval(-2 * 3600)
+        return videos.filter { $0.status == .upcoming && ($0.scheduledStart.map { $0 > cutoff } ?? true) }
+            .min { ($0.scheduledStart ?? .distantFuture) < ($1.scheduledStart ?? .distantFuture) }
     }
 }
 
@@ -386,9 +430,21 @@ public actor ChaserMonitor {
         }
     }
 
-    /// Downloads everyone's latest videos (and their status with an API key) and SpotterNetwork positions.
+    /// Downloads SpotterNetwork positions only (the map's chaser layer).
+    public func refreshPositions() async {
+        guard let p = try? await client.spotterPositions() else { return }
+        spotters = p
+        for c in settings.list {
+            var st = states[c.id] ?? ChaserState(chaser: c)
+            st.position = SpotterNetworkFeed.position(for: c, in: p)
+            states[c.id] = st
+        }
+    }
+
+    /// Downloads everyone's latest videos (and their status with an API key) and, with `positions`, SpotterNetwork positions.
     /// Returns "went live" announcements when `liveAlerts` is on.
-    public func refresh(now: Date = Date(), from reference: GeoPoint? = nil, compass: CompassStyle = .eight) async -> [Announcement] {
+    public func refresh(now: Date = Date(), from reference: GeoPoint? = nil, compass: CompassStyle = .eight,
+                        positions: Bool = true) async -> [Announcement] {
         let chasers = settings.list.filter(\.enabled)
         let client = self.client
         var fetched: [String: (videos: [YouTubeVideo], error: String?)] = [:]
@@ -413,10 +469,11 @@ public actor ChaserMonitor {
             var seen = Set<String>()
             all[c.id] = Array(list.filter { seen.insert($0.id).inserted }.prefix(10))
         }
-        // Live status: exact with an API key (newest 4 per chaser), otherwise a guess from the title.
+        // Live status: exact with an API key (newest 8 per chaser), otherwise a guess from the title.
         let key = settings.youtubeAPIKey.trimmingCharacters(in: .whitespaces)
         if !key.isEmpty {
-            let ids = chasers.flatMap { (all[$0.id] ?? []).prefix(4).map(\.id) }
+            // Newest 8 per chaser: someone with several scheduled streams still has the live one checked.
+            let ids = chasers.flatMap { (all[$0.id] ?? []).prefix(8).map(\.id) }
             var details: [YouTubeVideo] = chasers.flatMap { all[$0.id] ?? [] }
             var ok = true
             for start in stride(from: 0, to: ids.count, by: 50) {
@@ -436,7 +493,7 @@ public actor ChaserMonitor {
                 return v
             }
         }
-        if settings.showSpotters || chasers.contains(where: { $0.spotterName != nil }) {
+        if positions, settings.showSpotters || chasers.contains(where: { $0.spotterName != nil }) {
             if let p = try? await client.spotterPositions() { spotters = p }
         }
         var out: [Announcement] = []

@@ -34,7 +34,9 @@ public enum SettingsIO {
         guard let any = try? JSONSerialization.jsonObject(with: data), let obj = any as? [String: Any] else {
             throw ImportError.notJSON
         }
-        let defaults = AppSettings.defaults
+        var defaults = AppSettings.defaults
+        // A file that doesn't say which built-in chasers it knew is from before that existed: the first built-ins.
+        defaults.general.chasers.knownDefaults = ChaserCatalog.firstReleaseIDs
         var defaultsObj = try jsonObject(defaults)
 
         var input = obj

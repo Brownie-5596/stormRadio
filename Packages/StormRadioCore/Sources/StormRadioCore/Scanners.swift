@@ -277,3 +277,106 @@ public enum StreamPlaylist {
         return nil
     }
 }
+
+
+// MARK: - Mixer (several feeds at once, with priority)
+
+/// What kind of agency a feed is, from its name ("Norman Police and Fire" -> police, fire).
+public enum FeedCategory: String, CaseIterable, Codable, Sendable {
+    case ems, fire, police, skywarn, weather
+
+    public var label: String {
+        switch self {
+        case .ems: return "EMS"
+        case .fire: return "Fire"
+        case .police: return "Police"
+        case .skywarn: return "Skywarn / ham"
+        case .weather: return "Weather"
+        }
+    }
+
+    static let keywords: [FeedCategory: [String]] = [
+        .ems: ["ems", "emsa", "ambulance", "medical", "medic", "paramedic", "hospital", "life flight", "fire/ems", "ems/fire"],
+        .fire: ["fire", "fd", "vfd", "fire/ems", "ems/fire", "firefighter"],
+        .police: ["police", "pd", "sheriff", "so", "law", "trooper", "troop", "highway patrol", "state patrol", "patrol", "dps",
+                  "marshal", "constable", "security", "ohp"],
+        .skywarn: ["skywarn", "ares", "races", "amateur", "ham", "repeater", "spotter", "arc", "warn"],
+        .weather: ["noaa", "weather", "nws", "wx"],
+    ]
+
+    /// Every category a feed name mentions.
+    public static func of(_ name: String) -> Set<FeedCategory> {
+        let words = " " + name.lowercased().map { $0.isLetter || $0.isNumber || $0 == "/" ? $0 : " " }.reduce(into: "") { $0.append($1) } + " "
+        var out = Set<FeedCategory>()
+        for (cat, keys) in keywords where keys.contains(where: { words.contains(" \($0) ") }) { out.insert(cat) }
+        return out
+    }
+}
+
+public enum ScannerPriorityMode: String, CaseIterable, Codable, Sendable {
+    /// A feed with traffic turns everything below it down (like a scanner's priority channel).
+    case talkOver
+    /// The top feed at full volume, the others quieter all the time.
+    case fixed
+    /// All the same volume.
+    case equal
+
+    public var label: String {
+        switch self {
+        case .talkOver: return "Talk over"
+        case .fixed: return "Top loudest"
+        case .equal: return "All equal"
+        }
+    }
+}
+
+public enum ScannerMixer {
+    /// Volume for each feed, listed in priority order (first = most important).
+    /// `active`: the feed has had traffic in the last moment. Muted feeds never talk over others.
+    public static func volumes(active: [Bool], muted: [Bool], mode: ScannerPriorityMode, duck: Float, background: Float,
+                               speaking: Bool, speechDuck: Float) -> [Float] {
+        let n = active.count
+        let firstActive = (0..<n).first { active[$0] && !(muted.indices.contains($0) && muted[$0]) }
+        return (0..<n).map { i in
+            if muted.indices.contains(i) && muted[i] { return 0 }
+            var v: Float = 1
+            switch mode {
+            case .talkOver: if let t = firstActive, i > t { v = duck }
+            case .fixed: if i > 0 { v = background }
+            case .equal: break
+            }
+            return speaking ? v * speechDuck : v
+        }
+    }
+
+    /// New order with feeds of `first` moved to the top (everything else keeps its order). One tap: "EMS first".
+    public static func prioritized(_ names: [String], first: FeedCategory) -> [Int] {
+        let idx = Array(names.indices)
+        let top = idx.filter { FeedCategory.of(names[$0]).contains(first) }
+        return top + idx.filter { !top.contains($0) }
+    }
+}
+
+/// A local scanner news account (X, Facebook…) shown when you're in its states, e.g. "Omaha Scanner".
+public struct ScannerAccount: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    public var url: String
+    /// Two-letter states it covers (empty = always shown).
+    public var states: [String]
+
+    public init(id: String = UUID().uuidString, name: String, url: String, states: [String] = []) {
+        self.id = id
+        self.name = name
+        self.url = url
+        self.states = states
+    }
+
+    public func applies(to state: String?) -> Bool {
+        states.isEmpty || state.map { st in states.contains { $0.uppercased() == st.uppercased() } } ?? true
+    }
+
+    public static let defaults = [
+        ScannerAccount(id: "omaha-scanner", name: "Omaha Scanner (X)", url: "https://x.com/omaha_scanner", states: ["NE", "IA"]),
+    ]
+}

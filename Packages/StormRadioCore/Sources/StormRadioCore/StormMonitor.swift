@@ -922,11 +922,12 @@ public actor StormMonitor {
     }
 
     /// Downloads the newest products from the offices around you. New damage surveys can be announced.
-    public func pollOfficeFeed(now: Date = Date()) async -> [Announcement] {
+    /// `surveysOnly`: just public information statements (damage surveys), for checking in the background with little data.
+    public func pollOfficeFeed(now: Date = Date(), surveysOnly: Bool = false) async -> [Announcement] {
         await refreshPointInfoIfNeeded()
         let offices = feedOffices
         guard !offices.isEmpty else { return [] }
-        var kinds = Set(settings.general.officeFeed.enabledKinds)
+        var kinds = surveysOnly ? Set<OfficeProductKind>() : Set(settings.general.officeFeed.enabledKinds)
         if profile.hwo.damageSurveyMode != .off { kinds.insert(.publicInfo) }
         let codes = OfficeProductKind.allCases.filter { kinds.contains($0) }.flatMap(\.codes)
         guard !codes.isEmpty else { return [] }

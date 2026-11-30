@@ -35,6 +35,7 @@ struct ContentView: View {
                 .tabItem { Label("Map", systemImage: "map") }
                 .tag(AppModel.Tab.map)
         }
+        .overlay(alignment: .top) { FlashBanner() }
         .sheet(isPresented: $model.settingsPresented) {
             SettingsView().environmentObject(model)
         }

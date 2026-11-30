@@ -1,14 +1,17 @@
 import SwiftUI
 import StormRadioCore
 
-/// Main screen: on/off, profile, what's being read, quick "read" buttons and nearby alerts.
+/// Places the Radio tab's buttons open.
+enum RadioRoute: Hashable { case scanners, mixer, radio, links, buttons }
+
+/// Main screen: on/off, profile, what's being read, the scanner, your quick buttons and the alerts in range.
 struct RadioView: View {
     @EnvironmentObject var model: AppModel
-
-    private let columns = [GridItem(.adaptive(minimum: 150), spacing: 12)]
+    @State private var route: [RadioRoute] = []
+    @State private var showMore = false
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $route) {
             ScrollView {
                 VStack(spacing: 16) {
                     if model.updates.updateAvailable, let l = model.updates.latest {
@@ -23,18 +26,44 @@ struct RadioView: View {
                     }
                     powerCard
                     if let cur = model.speech.current { nowPlaying(cur) }
-                    if model.scanner.isPlaying {
-                        ScannerNowPlaying()
+                    if model.scanner.hasAudio {
+                        ScannerNowPlaying(showChips: true)
                             .padding()
                             .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
                     }
-                    buttons
+                    QuickButtonGrid(actions: model.settings.general.display.quickActions, perform: perform, more: { showMore = true })
                     nearbyAlerts
                     sourcesLine
                 }
                 .padding()
             }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                let inRange = model.activeAlerts.filter(\.inRange)
+                if model.settings.general.display.ticker && !inRange.isEmpty {
+                    AlertTicker(items: inRange)
+                }
+            }
             .navigationTitle("Storm Radio")
+            .navigationDestination(for: RadioRoute.self) { r in
+                switch r {
+                case .scanners: ScannerView()
+                case .mixer: ScannerMixerView()
+                case .radio: RadioFrequenciesView()
+                case .links: LinksView()
+                case .buttons: QuickButtonsEditor()
+                }
+            }
+            .sheet(isPresented: $showMore) {
+                MoreActionsSheet { a in
+                    showMore = false
+                    // Let the sheet close before pushing a page.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { perform(a) }
+                } customize: {
+                    showMore = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { route.append(.buttons) }
+                }
+                .environmentObject(model)
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { model.settingsPresented = true } label: { Image(systemName: "gearshape") }
@@ -157,43 +186,29 @@ struct RadioView: View {
         .background(Theme.color(for: a).opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private var buttons: some View {
-        LazyVGrid(columns: columns, spacing: 12) {
-            BigButton(title: "Repeat last", icon: "arrow.counterclockwise", color: .blue) { model.speech.repeatLast() }
-            BigButton(title: "Stop talking", icon: "speaker.slash", color: .red) { model.speech.stopAll() }
-            BigButton(title: "Nearby alerts", icon: "exclamationmark.triangle", color: .orange) { model.readNearby() }
-            BigButton(title: "Storm reports", icon: "person.wave.2", color: .purple) { model.readReports() }
-            BigButton(title: "Latest MD", icon: "doc.text.magnifyingglass", color: .indigo) { model.readLatestMD() }
-            BigButton(title: "Nearest MD", icon: "scope", color: .indigo) { model.readLatestMD(nearest: true) }
-            BigButton(title: "SPC watches", icon: "eye.trianglebadge.exclamationmark", color: .yellow) { model.readWatches() }
-            BigButton(title: "Day 1 outlook", icon: "map", color: .teal) { model.readOutlook(day: 1) }
-            BigButton(title: "Day 2 outlook", icon: "map", color: .teal) { model.readOutlook(day: 2) }
-            BigButton(title: "Forecast discussion", icon: "text.book.closed", color: .gray) { model.readAFD() }
-            BigButton(title: "Weather outlook", icon: "exclamationmark.bubble", color: .gray) { model.readHWO() }
-            NavigationLink { ScannerView() } label: {
-                BigButtonLabel(title: "Scanners", icon: "antenna.radiowaves.left.and.right", color: .green)
-            }
-            .buttonStyle(.plain)
-            NavigationLink { LinksView() } label: {
-                BigButtonLabel(title: "Links", icon: "link", color: .blue)
-            }
-            .buttonStyle(.plain)
-            NavigationLink { RadioFrequenciesView() } label: {
-                BigButtonLabel(title: "Your radio (NOAA, ham)", icon: "radio", color: .mint)
-            }
-            .buttonStyle(.plain)
-            Menu {
-                Button("15 minutes") { model.snooze(minutes: 15) }
-                Button("30 minutes") { model.snooze(minutes: 30) }
-                Button("1 hour") { model.snooze(minutes: 60) }
-                Button("2 hours") { model.snooze(minutes: 120) }
-                if model.isSnoozed { Button("Resume now") { model.snooze(minutes: 0) } }
-            } label: {
-                BigButtonLabel(title: model.isSnoozed ? "Snoozed" : "Snooze", icon: "moon.zzz", color: .brown)
-            }
-            BigButton(title: "Refresh now", icon: "arrow.clockwise", color: .green) { model.refreshNow() }
-            BigButton(title: "Products", icon: "doc.text.magnifyingglass", color: .indigo) { model.selectedTab = .products }
-            BigButton(title: "Settings", icon: "gearshape", color: .gray) { model.settingsPresented = true }
+    /// What a Radio tab button does.
+    private func perform(_ a: QuickAction) {
+        switch a {
+        case .repeatLast: model.speech.repeatLast()
+        case .stopTalking: model.speech.stopAll()
+        case .nearbyAlerts: model.readNearby()
+        case .snooze: model.snooze(minutes: model.isSnoozed ? 0 : 30)
+        case .refresh: model.refreshNow()
+        case .stormReports: model.readReports()
+        case .latestMD: model.readLatestMD()
+        case .nearestMD: model.readLatestMD(nearest: true)
+        case .watches: model.readWatches()
+        case .day1: model.readOutlook(day: 1)
+        case .day2: model.readOutlook(day: 2)
+        case .afd: model.readAFD()
+        case .hwo: model.readHWO()
+        case .scanners: route.append(.scanners)
+        case .mixer: route.append(.mixer)
+        case .radio: route.append(.radio)
+        case .links: route.append(.links)
+        case .products: model.selectedTab = .products
+        case .chasers: model.selectedTab = .chasers
+        case .settings: model.settingsPresented = true
         }
     }
 
@@ -238,35 +253,6 @@ struct RadioView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-    }
-}
-
-struct BigButtonLabel: View {
-    var title: String
-    var icon: String
-    var color: Color
-
-    var body: some View {
-        VStack(spacing: 6) {
-            Image(systemName: icon).font(.title2)
-            Text(title).font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity, minHeight: 74)
-        .padding(.vertical, 6)
-        .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: 14))
-        .foregroundStyle(color)
-    }
-}
-
-struct BigButton: View {
-    var title: String
-    var icon: String
-    var color: Color
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) { BigButtonLabel(title: title, icon: icon, color: color) }
-            .buttonStyle(.plain)
     }
 }
 

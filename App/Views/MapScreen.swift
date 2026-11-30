@@ -126,6 +126,16 @@ struct MapScreen: View {
                 NavigationStack { ChaserDetailView(chaserID: ref.id) }
                     .presentationDetents([.medium, .large])
             }
+            .task(id: showChasers) {
+                // Chaser positions only while this map shows them (every 2 min, 5 with Data Saver).
+                guard showChasers else { return }
+                model.mapChasersVisible = true
+                defer { model.mapChasersVisible = false }
+                while !Task.isCancelled {
+                    await model.refreshChaserPositions()
+                    try? await Task.sleep(nanoseconds: UInt64(model.savingData ? 300 : 120) * 1_000_000_000)
+                }
+            }
         }
     }
 

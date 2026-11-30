@@ -635,12 +635,32 @@ public struct ScannerSettings: Codable, Hashable, Sendable {
     public var openInSafari: Bool
     /// Feeds you saved.
     public var favorites: [ScannerFeed]
+    /// Saved feeds (their links) that make up "my usual lineup", in priority order.
+    public var lineup: [String]
+    /// How feeds playing together share the air.
+    public var priorityMode: ScannerPriorityMode
+    /// Volume of lower-priority feeds while a higher one is talking (0–1).
+    public var duckVolume: Double
+    /// "Top loudest": volume of the other feeds (0–1).
+    public var backgroundVolume: Double
+    /// How loud a feed must be to count as talking (0–1; lower = more sensitive).
+    public var activityThreshold: Double
+    /// Local scanner news accounts (X, Facebook…).
+    public var accounts: [ScannerAccount]
 
-    public init(pauseDuringSpeech: Bool = true, nearbyMiles: Double = 40, openInSafari: Bool = false, favorites: [ScannerFeed] = []) {
+    public init(pauseDuringSpeech: Bool = true, nearbyMiles: Double = 40, openInSafari: Bool = false, favorites: [ScannerFeed] = [],
+                lineup: [String] = [], priorityMode: ScannerPriorityMode = .talkOver, duckVolume: Double = 0.15, backgroundVolume: Double = 0.35,
+                activityThreshold: Double = 0.02, accounts: [ScannerAccount] = ScannerAccount.defaults) {
         self.pauseDuringSpeech = pauseDuringSpeech
         self.nearbyMiles = nearbyMiles
         self.openInSafari = openInSafari
         self.favorites = favorites
+        self.lineup = lineup
+        self.priorityMode = priorityMode
+        self.duckVolume = duckVolume
+        self.backgroundVolume = backgroundVolume
+        self.activityThreshold = activityThreshold
+        self.accounts = accounts
     }
 }
 
@@ -863,13 +883,15 @@ public struct GeneralSettings: Codable, Hashable, Sendable {
     public var chasers: ChaserSettings
     /// Frequencies for listening on a handheld radio.
     public var radio: RadioSettings
+    public var data: DataSettings
+    public var display: DisplaySettings
 
     public init(contactInfo: String = "", mpingAPIKey: String = "", alertPollSeconds: Int = 30, reportPollSeconds: Int = 60,
                 productPollSeconds: Int = 120, afdPollSeconds: Int = 300, limitToNearbyStates: Bool = true, postNotifications: Bool = true,
                 keepAliveAudio: Bool = false, keepScreenOn: Bool = false, pronunciations: [Pronunciation] = [],
                 connectionWarningMinutes: Int = 3, scanner: ScannerSettings = ScannerSettings(), links: [ResourceLink] = [],
                 officeFeed: OfficeFeedSettings = OfficeFeedSettings(), chasers: ChaserSettings = ChaserSettings(),
-                radio: RadioSettings = RadioSettings()) {
+                radio: RadioSettings = RadioSettings(), data: DataSettings = DataSettings(), display: DisplaySettings = DisplaySettings()) {
         self.contactInfo = contactInfo
         self.mpingAPIKey = mpingAPIKey
         self.alertPollSeconds = alertPollSeconds
@@ -887,6 +909,8 @@ public struct GeneralSettings: Codable, Hashable, Sendable {
         self.officeFeed = officeFeed
         self.chasers = chasers
         self.radio = radio
+        self.data = data
+        self.display = display
     }
 }
 
@@ -919,6 +943,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     }
 
     public mutating func normalize() {
+        general.chasers.mergeNewDefaults()
         if profiles.isEmpty { profiles = AppSettings.defaults.profiles }
         if !profiles.contains(where: { $0.id == activeProfileID }) { activeProfileID = profiles[0].id }
         for i in profiles.indices { profiles[i].template.normalize() }

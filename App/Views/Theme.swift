@@ -85,6 +85,15 @@ enum Theme {
         }
     }
 
+    /// Light backgrounds (yellow, mint, cyan, light blue) read better with dark text.
+    static func prefersDarkText(_ a: Announcement) -> Bool {
+        if a.category == .watch { return true }
+        guard [.warning, .update, .location, .path].contains(a.category) else { return false }
+        let light: Set<String> = ["Tornado Watch", "Flash Flood Watch", "Flood Watch", "Special Weather Statement",
+                                  "Snow Squall Warning", "Blizzard Warning", "Winter Storm Warning", "Ice Storm Warning"]
+        return light.contains(a.kind ?? "")
+    }
+
     static func riskColor(_ r: Int) -> Color {
         switch r {
         case 5: return .purple

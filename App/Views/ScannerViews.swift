@@ -10,7 +10,9 @@ struct ScannerView: View {
 
     var body: some View {
         List {
-            if model.scanner.isPlaying {
+            if !model.scanner.channels.isEmpty {
+                Section { ScannerMixerCard() }
+            } else if model.scanner.isPlaying {
                 Section { ScannerNowPlaying() }
             }
             if !search.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -23,6 +25,7 @@ struct ScannerView: View {
                 warnedSection
                 hereSection
                 favoritesSection
+                accountsSection
                 nearbySection
                 Section {
                     Button { model.scanner.showBrowser() } label: { Label("Browse Broadcastify", systemImage: "safari") }
@@ -86,22 +89,72 @@ struct ScannerView: View {
 
     @ViewBuilder private var favoritesSection: some View {
         let favs = model.settings.general.scanner.favorites
+        let lineup = model.settings.general.scanner.lineup
         if !favs.isEmpty {
-            Section("Saved feeds") {
+            Section {
+                if !lineup.isEmpty {
+                    Button {
+                        model.scanner.playLineup(lineup.compactMap { url in favs.first { $0.url == url } })
+                    } label: { Label("Play my usual lineup (\(lineup.count))", systemImage: "play.circle.fill") }
+                }
                 ForEach(favs) { f in
-                    Button { model.scanner.play(f) } label: {
-                        HStack {
-                            Image(systemName: f.isDirectStream ? "play.circle.fill" : "star.fill").foregroundStyle(f.isDirectStream ? Color.green : Color.yellow)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(f.name).foregroundStyle(.primary)
-                                Text(f.isDirectStream ? "Audio stream" : (URL(string: f.url)?.host ?? f.url)).font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Button { model.scanner.play(f) } label: {
+                            HStack {
+                                Image(systemName: f.isDirectStream || model.scanner.premiumConfigured ? "play.circle.fill" : "star.fill")
+                                    .foregroundStyle(f.isDirectStream || model.scanner.premiumConfigured ? Color.green : Color.yellow)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(f.name).foregroundStyle(.primary)
+                                    Text(f.isDirectStream ? "Audio stream" : (URL(string: f.url)?.host ?? f.url)).font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                         }
+                        .buttonStyle(.plain)
+                        Spacer()
+                        Button { model.toggleLineup(f) } label: {
+                            Image(systemName: lineup.contains(f.url) ? "list.star" : "list.bullet").foregroundStyle(lineup.contains(f.url) ? Color.orange : Color.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(lineup.contains(f.url) ? "In my usual lineup" : "Add to my usual lineup")
+                    }
+                    .contextMenu {
+                        Button { model.scanner.play(f, minutes: 30) } label: { Label("Listen for 30 minutes", systemImage: "timer") }
+                        Button { model.scanner.play(f, minutes: 60) } label: { Label("Listen for 1 hour", systemImage: "timer") }
+                        Button { model.scanner.play(f, minutes: 120) } label: { Label("Listen for 2 hours", systemImage: "timer") }
+                        Button { model.scanner.play(f, only: true) } label: { Label("Only this feed", systemImage: "1.circle") }
                     }
                 }
                 .onDelete { idx in model.settings.general.scanner.favorites.remove(atOffsets: idx) }
                 .onMove { from, to in model.settings.general.scanner.favorites.move(fromOffsets: from, toOffset: to) }
+            } header: {
+                Text("Saved feeds")
+            } footer: {
+                Text("Tap to add to the mixer (hold for a timer or \"only this\"). The list icon puts a feed in your usual lineup, which starts with one tap.")
             }
+        }
+    }
+
+    /// Local scanner news accounts (like Omaha Scanner on X) for the state you're in.
+    @ViewBuilder private var accountsSection: some View {
+        let state = model.yourCounty?.state ?? model.pointInfo?.state
+        let accounts = model.settings.general.scanner.accounts.filter { $0.applies(to: state) }
+        Section {
+            ForEach(accounts) { a in
+                if let u = URL(string: a.url) {
+                    Link(destination: u) {
+                        HStack {
+                            Label(a.name, systemImage: "newspaper")
+                            Spacer()
+                            if !a.states.isEmpty { Text(a.states.joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary) }
+                        }
+                    }
+                }
+            }
+            NavigationLink { ScannerAccountsView() } label: { Label("Add or edit scanner news accounts", systemImage: "plus.circle") }
+        } header: {
+            Text("Local scanner news\(state.map { " · \($0)" } ?? "")")
+        } footer: {
+            Text("Accounts that post what's on the scanner (X, Facebook…). They open in their app; X needs you to be signed in.")
         }
     }
 
@@ -170,31 +223,58 @@ struct CountyScannerRow: View {
 /// "Scanner: Oklahoma City Area Police and Fire" with stop / show buttons.
 struct ScannerNowPlaying: View {
     @EnvironmentObject var model: AppModel
+    /// Show the "EMS first"… buttons when several feeds play (Radio tab).
+    var showChips = false
 
     var body: some View {
         let s = model.scanner
-        HStack(spacing: 12) {
-            Image(systemName: "antenna.radiowaves.left.and.right")
-                .font(.title2)
-                .foregroundStyle(.green)
-                .symbolEffect(.variableColor.iterative, isActive: s.isPlaying)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Scanner").font(.caption).foregroundStyle(.secondary)
-                Text(s.nowPlayingTitle ?? "Scanner").font(.subheadline.weight(.semibold)).lineLimit(2)
-                if model.settings.general.scanner.pauseDuringSpeech {
-                    Text("Pauses while Storm Radio talks").font(.caption2).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Image(systemName: s.channels.count > 1 ? "slider.vertical.3" : "antenna.radiowaves.left.and.right")
+                    .font(.title2)
+                    .foregroundStyle(.green)
+                    .symbolEffect(.variableColor.iterative, isActive: s.isPlaying)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(s.mixerPaused && !s.webPlaying ? "Scanner · paused" : "Scanner").font(.caption).foregroundStyle(.secondary)
+                    Text(s.nowPlayingTitle ?? s.streamTitle ?? "Scanner").font(.subheadline.weight(.semibold)).lineLimit(2)
+                    if s.channels.count > 1 {
+                        TalkingLine(channels: s.channels)
+                    } else if model.settings.general.scanner.pauseDuringSpeech {
+                        Text(s.channels.isEmpty ? "Pauses while Storm Radio talks" : "Turned down while Storm Radio talks")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
                 }
+                Spacer()
+                if !s.channels.isEmpty {
+                    Button { s.toggleStream() } label: { Image(systemName: s.mixerPaused ? "play.fill" : "pause.fill") }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel(s.mixerPaused ? "Resume the scanner" : "Pause the scanner")
+                    NavigationLink { ScannerMixerView() } label: { Image(systemName: "slider.vertical.3") }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel("Open the scanner mixer")
+                } else if s.webPlaying {
+                    Button { s.showBrowser() } label: { Image(systemName: "rectangle.on.rectangle") }.buttonStyle(.bordered)
+                        .accessibilityLabel("Show the scanner page")
+                }
+                Button(role: .destructive) { s.stopAll() } label: { Image(systemName: "stop.fill") }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Stop the scanner")
             }
-            Spacer()
-            if s.streamPlaying {
-                Button { s.toggleStream() } label: { Image(systemName: "pause.fill") }.buttonStyle(.bordered)
-            } else if s.webPlaying {
-                Button { s.showBrowser() } label: { Image(systemName: "rectangle.on.rectangle") }.buttonStyle(.bordered)
-                    .accessibilityLabel("Show the scanner page")
+            if showChips && s.channels.count > 1 { PriorityChips() }
+        }
+    }
+}
+
+/// "EMSA talking" — redrawn on its own clock (the mixer's meters don't refresh the whole screen).
+private struct TalkingLine: View {
+    let channels: [MixerChannel]
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+            if let ch = channels.first(where: { $0.talking && !$0.muted }) {
+                Label("\(ch.name) talking", systemImage: "waveform").font(.caption2).foregroundStyle(.green).lineLimit(1)
+            } else {
+                Text(channels.contains(where: { $0.metered }) ? "Quiet" : "Listening").font(.caption2).foregroundStyle(.secondary)
             }
-            Button(role: .destructive) { s.stopAll() } label: { Image(systemName: "stop.fill") }
-                .buttonStyle(.bordered)
-                .accessibilityLabel("Stop the scanner")
         }
     }
 }
@@ -264,7 +344,7 @@ struct PremiumFeedBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Premium · play without ads (keeps playing, turned down while Storm Radio talks)")
+            Text("Premium · tap to add to the mixer (no ads); hold for timers, \"only this\" or your lineup")
                 .font(.caption2).foregroundStyle(.secondary)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -272,15 +352,23 @@ struct PremiumFeedBar: View {
                         Button {
                             model.scanner.playPremium(feedID: f.id, title: f.name)
                         } label: {
-                            Label(f.name, systemImage: model.scanner.streamTitle == f.name && model.scanner.streamPlaying ? "speaker.wave.2.fill" : "play.fill")
+                            Label(f.name, systemImage: model.scanner.channels.contains { $0.id == Broadcastify.feedURL(f.id).absoluteString } ? "speaker.wave.2.fill" : "plus.circle.fill")
                                 .font(.caption.weight(.semibold))
                                 .lineLimit(1)
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(.green)
                         .contextMenu {
+                            Button { model.scanner.playPremium(feedID: f.id, title: f.name, minutes: 30) } label: { Label("Listen for 30 minutes", systemImage: "timer") }
+                            Button { model.scanner.playPremium(feedID: f.id, title: f.name, minutes: 60) } label: { Label("Listen for 1 hour", systemImage: "timer") }
+                            Button { model.scanner.playPremium(feedID: f.id, title: f.name, minutes: 120) } label: { Label("Listen for 2 hours", systemImage: "timer") }
+                            Button { model.scanner.playPremium(feedID: f.id, title: f.name, only: true) } label: { Label("Only this feed", systemImage: "1.circle") }
+                            Divider()
                             Button { model.saveScannerFeed(ScannerFeed(name: f.name, url: Broadcastify.feedURL(f.id).absoluteString)) } label: {
                                 Label("Save feed", systemImage: "star")
+                            }
+                            Button { model.addToLineup(ScannerFeed(name: f.name, url: Broadcastify.feedURL(f.id).absoluteString)) } label: {
+                                Label("Add to my usual lineup", systemImage: "list.star")
                             }
                         }
                     }
@@ -388,6 +476,28 @@ struct ScannerSettingsView: View {
             .onAppear { username = model.scanner.premiumUsername }
 
             Section {
+                Picker("Several feeds at once", selection: $model.settings.general.scanner.priorityMode) {
+                    ForEach(ScannerPriorityMode.allCases, id: \.self) { m in Text(m.label).tag(m) }
+                }
+                VStack(alignment: .leading) {
+                    Text("Lower feeds while a higher one talks: \(Int(model.settings.general.scanner.duckVolume * 100))%")
+                    Slider(value: $model.settings.general.scanner.duckVolume, in: 0...0.6, step: 0.05)
+                }
+                VStack(alignment: .leading) {
+                    Text("\"Top loudest\": the others at \(Int(model.settings.general.scanner.backgroundVolume * 100))%")
+                    Slider(value: $model.settings.general.scanner.backgroundVolume, in: 0.05...0.8, step: 0.05)
+                }
+                VStack(alignment: .leading) {
+                    Text("Talking detection sensitivity")
+                    Slider(value: $model.settings.general.scanner.activityThreshold, in: 0.005...0.08)
+                    Text("Left = picks up quieter traffic; right = ignores hiss.").font(.caption2).foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Mixer")
+            } footer: {
+                Text("With Premium you can play several feeds at once. Put the most important on top (or tap \"EMS first\"): when it has traffic, the ones below it are turned down.")
+            }
+            Section {
                 Toggle("Pause scanner while Storm Radio talks", isOn: $model.settings.general.scanner.pauseDuringSpeech)
                 Toggle("Open Broadcastify in Safari", isOn: $model.settings.general.scanner.openInSafari)
                 VStack(alignment: .leading) {
@@ -445,5 +555,208 @@ struct AlertScannerButtons: View {
                 Label("Listen to scanners", systemImage: "antenna.radiowaves.left.and.right")
             }
         }
+    }
+}
+
+// MARK: - Mixer
+
+/// The feeds playing now, with one-tap priority buttons (several rows of the Scanners page's list).
+struct ScannerMixerCard: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        let s = model.scanner
+        HStack {
+            Label(s.mixerPaused ? "Paused · \(s.channels.count) feeds" : "Listening to \(s.channels.count)", systemImage: "slider.vertical.3")
+                .font(.headline)
+            Spacer()
+            Button { s.toggleStream() } label: { Image(systemName: s.mixerPaused ? "play.fill" : "pause.fill") }
+                .buttonStyle(.bordered)
+                .accessibilityLabel(s.mixerPaused ? "Resume all" : "Pause all")
+            Button(role: .destructive) { s.stopStream() } label: { Image(systemName: "stop.fill") }
+                .buttonStyle(.bordered)
+                .accessibilityLabel("Stop all")
+        }
+        if s.channels.count > 1 {
+            Picker("Priority", selection: $model.settings.general.scanner.priorityMode) {
+                ForEach(ScannerPriorityMode.allCases, id: \.self) { m in Text(m.label).tag(m) }
+            }
+            .pickerStyle(.segmented)
+            PriorityChips()
+        }
+        ForEach(Array(s.channels.enumerated()), id: \.element.id) { i, ch in
+            MixerRow(channel: ch, rank: i + 1, showTopButton: i > 0)
+        }
+        NavigationLink { ScannerMixerView() } label: {
+            Label("Drag to reorder, timers & more", systemImage: "arrow.up.arrow.down").font(.subheadline)
+        }
+    }
+}
+
+/// "EMS first", "Fire first"… one tap reorders the whole mixer.
+struct PriorityChips: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(FeedCategory.allCases, id: \.self) { c in
+                    Button("\(c.label) first") { model.scanner.prioritize(c) }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.bordered)
+                }
+            }
+        }
+    }
+}
+
+struct MixerRow: View {
+    @EnvironmentObject var model: AppModel
+    let channel: MixerChannel
+    let rank: Int
+    var showTopButton = true
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("\(rank)").font(.caption.monospacedDigit().bold()).frame(width: 18)
+                .foregroundStyle(rank == 1 ? Color.green : Color.secondary)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(channel.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    .foregroundStyle(channel.muted ? Color.secondary : Color.primary)
+                HStack(spacing: 6) {
+                    ForEach(FeedCategory.allCases.filter { channel.categories.contains($0) }, id: \.self) { c in
+                        Text(c.label).font(.caption2).foregroundStyle(.secondary)
+                    }
+                    if let u = channel.until { Text("until \(u.formatted(date: .omitted, time: .shortened))").font(.caption2).foregroundStyle(.orange) }
+                    if let f = channel.failed { Text(f).font(.caption2).foregroundStyle(.red).lineLimit(1) }
+                }
+                // Activity meter (redrawn on its own clock so the rest of the app doesn't re-render).
+                TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.secondary.opacity(0.15))
+                            Capsule().fill(channel.talking ? Color.green : Color.secondary.opacity(0.5))
+                                .frame(width: geo.size.width * CGFloat(min(1, channel.level * 4)))
+                        }
+                    }
+                    .frame(height: 5)
+                }
+            }
+            Spacer()
+            if showTopButton {
+                Button { model.scanner.makeTop(channel.id) } label: { Image(systemName: "arrow.up.to.line") }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Make top priority")
+            }
+            Button { model.scanner.toggleMute(channel.id) } label: { Image(systemName: channel.muted ? "speaker.slash.fill" : "speaker.wave.2") }
+                .buttonStyle(.borderless)
+            Menu {
+                Button("Listen for 30 minutes") { model.scanner.setTimer(channel.id, minutes: 30) }
+                Button("Listen for 1 hour") { model.scanner.setTimer(channel.id, minutes: 60) }
+                Button("Listen for 2 hours") { model.scanner.setTimer(channel.id, minutes: 120) }
+                Button("Keep until I remove it") { model.scanner.setTimer(channel.id, minutes: nil) }
+                Divider()
+                Button("Remove", role: .destructive) { model.scanner.removeChannel(channel.id) }
+            } label: { Image(systemName: "ellipsis.circle") }
+        }
+    }
+}
+
+/// Full mixer: drag to reorder (top = most important), swipe to remove.
+struct ScannerMixerView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        let s = model.scanner
+        List {
+            if s.channels.isEmpty {
+                Section {
+                    Text("Nothing playing. Add feeds from the Scanners page (your saved feeds, or the green buttons above a Broadcastify page with Premium), or start your usual lineup.")
+                        .foregroundStyle(.secondary)
+                    if !lineupFeeds.isEmpty {
+                        Button { s.playLineup(lineupFeeds) } label: { Label("Play my usual lineup (\(lineupFeeds.count))", systemImage: "play.circle.fill") }
+                    }
+                }
+            } else {
+                Section {
+                    Picker("Priority", selection: $model.settings.general.scanner.priorityMode) {
+                        ForEach(ScannerPriorityMode.allCases, id: \.self) { m in Text(m.label).tag(m) }
+                    }
+                    .pickerStyle(.segmented)
+                    PriorityChips()
+                } footer: {
+                    Text(modeHelp)
+                }
+                Section("Most important first") {
+                    ForEach(Array(s.channels.enumerated()), id: \.element.id) { i, ch in
+                        MixerRow(channel: ch, rank: i + 1, showTopButton: false)
+                    }
+                    .onMove { s.moveChannels(from: $0, to: $1) }
+                    .onDelete { idx in idx.map { s.channels[$0].id }.forEach(s.removeChannel) }
+                }
+                Section {
+                    Button { s.toggleStream() } label: { Label(s.mixerPaused ? "Resume all" : "Pause all", systemImage: s.mixerPaused ? "play.fill" : "pause.fill") }
+                    Button(role: .destructive) { s.stopStream() } label: { Label("Stop all", systemImage: "stop.fill") }
+                }
+            }
+        }
+        .environment(\.editMode, .constant(s.channels.isEmpty ? .inactive : .active))
+        .navigationTitle("Scanner mixer")
+    }
+
+    private var lineupFeeds: [ScannerFeed] {
+        let g = model.settings.general.scanner
+        return g.lineup.compactMap { url in g.favorites.first { $0.url == url } }
+    }
+
+    private var modeHelp: String {
+        switch model.settings.general.scanner.priorityMode {
+        case .talkOver: return "When a feed has traffic, every feed below it is turned down until it's quiet again (like a scanner's priority channel). If a stream can't be measured, it just plays normally."
+        case .fixed: return "The top feed plays at full volume and the rest quieter, all the time."
+        case .equal: return "Everything at the same volume."
+        }
+    }
+}
+
+
+/// Settings for local scanner news accounts.
+struct ScannerAccountsView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var name = ""
+    @State private var url = ""
+    @State private var states = ""
+
+    var body: some View {
+        Form {
+            Section("Accounts") {
+                ForEach(model.settings.general.scanner.accounts) { a in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(a.name)
+                        Text(a.url).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        if !a.states.isEmpty { Text("Shown in " + a.states.joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary) }
+                    }
+                }
+                .onDelete { model.settings.general.scanner.accounts.remove(atOffsets: $0) }
+            }
+            Section {
+                TextField("Name (e.g. Omaha Scanner)", text: $name)
+                TextField("Link (e.g. https://x.com/omaha_scanner)", text: $url)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                TextField("States, e.g. NE, IA (empty = everywhere)", text: $states)
+                    .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                Button("Add") {
+                    let link = url.trimmingCharacters(in: .whitespaces)
+                    let list = states.split(whereSeparator: { $0 == "," || $0 == " " }).map { $0.uppercased() }.filter { $0.count == 2 }
+                    model.settings.general.scanner.accounts.append(ScannerAccount(name: name.isEmpty ? link : name, url: link, states: list))
+                    name = ""; url = ""; states = ""
+                }
+                .disabled(!url.lowercased().hasPrefix("http"))
+            } header: {
+                Text("Add an account")
+            } footer: {
+                Text("Any scanner-news page works: X, Facebook, a website. They're shown on the Scanners page when you're in their states.")
+            }
+        }
+        .navigationTitle("Scanner news accounts")
     }
 }

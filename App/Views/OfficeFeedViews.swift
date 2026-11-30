@@ -79,8 +79,19 @@ struct OfficeFeedList: View {
         .listStyle(.plain)
         .refreshable { await model.refreshOfficeFeed() }
         .task {
+            // Loads while you look at it (the monitor loop keeps it current); see Settings › Data & display.
+            model.officeFeedVisible = true
+            defer { model.officeFeedVisible = false }
             if model.officeProducts.isEmpty || (model.officeFeedUpdated.map { Date().timeIntervalSince($0) > 180 } ?? true) {
                 await model.refreshOfficeFeed()
+            }
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                // Not monitoring: nothing else refreshes it.
+                if !model.monitoring, !Task.isCancelled,
+                   model.officeFeedUpdated.map({ Date().timeIntervalSince($0) > Double(model.settings.general.officeFeed.pollSeconds) }) ?? true {
+                    await model.refreshOfficeFeed()
+                }
             }
         }
     }

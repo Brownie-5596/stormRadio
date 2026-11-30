@@ -40,12 +40,20 @@ struct ChasersView: View {
                     }
                 }
             }
-            .refreshable { await model.refreshChasers() }
+            .refreshable { await model.refreshChasers(frames: true) }
             .task {
-                // Keep it fresh while this tab is open.
+                // Only while this tab is open: fresh frames when you open it, then keep the list current.
+                model.chasersVisible = true
+                defer { model.chasersVisible = false }
+                var first = true
                 while !Task.isCancelled {
                     let every = Double(max(2, model.settings.general.chasers.refreshMinutes) * 60)
-                    if model.chasersUpdated.map({ Date().timeIntervalSince($0) > every - 5 }) ?? true { await model.refreshChasers() }
+                    if model.chasersUpdated.map({ Date().timeIntervalSince($0) > every - 5 }) ?? true {
+                        await model.refreshChasers(frames: first ? true : nil)
+                    } else if first {
+                        model.frameRefresh += 1
+                    }
+                    first = false
                     try? await Task.sleep(nanoseconds: 30_000_000_000)
                 }
             }
@@ -65,6 +73,10 @@ struct ChasersView: View {
             if let t = model.chasersUpdated {
                 Text("Checked \(t.ago) · tap New frames for the latest picture from each live stream")
                     .font(.caption).foregroundStyle(.secondary)
+                if model.savingData {
+                    Label("Data Saver: frames load when you open this tab or tap New frames", systemImage: "leaf")
+                        .font(.caption2).foregroundStyle(.green)
+                }
             }
             if model.settings.general.chasers.youtubeAPIKey.isEmpty {
                 Text("Live status is a guess from video titles. Add a free YouTube API key in settings for exact live / upcoming status and viewer counts.")

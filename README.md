@@ -9,6 +9,14 @@ something **changes**.
 
 ## What it does
 
+**Radio tab (home screen)**
+- A power button, your profile and location, the local NOAA radio station, what's being read, the scanner, and the alerts in range.
+- **Your buttons**: pick the few you use most (Settings › Home screen, or More › Choose the Radio tab buttons) — repeat last,
+  stop talking, nearby alerts, scanners, storm reports, nearest MD, Day 1 outlook, snooze to start. Everything else is under **More**.
+- **New warnings flash** a banner across the top of the screen (on any tab) a few times in the warning's color: red for tornado,
+  orange for severe, green for flash flood… Tap it to open the message. You pick the minimum priority.
+- A **scrolling ticker** of the alerts you're in range of ("Tornado Warning · you're in it · until 9:45 PM").
+
 **Warnings & watches (NWS)**
 - Reads new alerts in your area in traditional NWS / broadcast style, e.g.:
   *"A P D S tornado warning was issued for your location. At 9:35 PM, a confirmed large and extremely dangerous tornado was
@@ -47,7 +55,10 @@ something **changes**.
 
 **Chasers tab**
 - Reed Timmer, Brandon Copic, Connor Croff, Corey Gerken, Vince Waelti, Tornado Paigeyy, Freddy & John McKinney, Max Velocity,
-  Ryan Hall Y'all to start (add anyone by @handle).
+  Ryan Hall Y'all, StormRunner Media, Live Storms Media, Tornado Titans, Severe Studios, Aaron Jayjack and Bryce Shelton to start
+  (add anyone by @handle; new built-in chasers are added once and stay removed if you remove them).
+- Scheduled streams don't fool it: a stream that hasn't started yet (no views) shows under *Going live soon*, not *Live now*,
+  and when someone has several live/scheduled streams the one actually running (most viewers) is shown.
 - **Live now** tiles with the latest frame from each stream (tap *New frames* to refresh them all at once), viewer counts,
   and how far away the chaser is. **Going live soon** with start times. Tap to watch in the app or the YouTube app.
 - **Spotters near you** from SpotterNetwork, with their stream link when they list one, and on the Map.
@@ -67,6 +78,13 @@ something **changes**.
   above every Broadcastify page for the feeds on it; saved feeds play directly too.
 - Save favorite feeds with ☆; add direct stream links (.mp3/.m3u/.pls, e.g. a club's stream) which play in the
   app and are turned down while it talks. Prefer Safari? Settings › Scanners › Open Broadcastify in Safari.
+- **Mixer: several feeds at once** (Premium feeds and direct streams). Tap feeds to add them; the list is in priority order.
+  When a feed has traffic, every feed below it is turned down until it's quiet (like a scanner's priority channel), so with
+  EMS on top you hear EMS over police. One tap reorders everything: **EMS first**, **Fire first**, **Police first**,
+  **Skywarn first**; or drag, or ⤒ to make one the top. Mute a feed, or listen to one **for 30 min / 1 h / 2 h** (it drops
+  off by itself). Hold a feed for "only this feed". Mark saved feeds as your **usual lineup** and start them all with one tap.
+  The Radio tab's scanner bar has the same priority buttons and shows who's talking.
+- **Local scanner news accounts** (like Omaha Scanner on X) for the state you're in, on the Scanners page; add your own.
 - Shows how many feeds each county has once Storm Radio has learned that state's list (the first time you open a county there).
 
 **Your radio (NOAA, ham, GMRS) — for a handheld like a Baofeng UV-5R**
@@ -184,6 +202,13 @@ Older settings files keep working: anything missing is filled in with defaults.
 
 Alert downloads are limited to your state + neighbors by default to save cellular data.
 
+**Data Saver**
+- Alerts always come first and are never slowed down. Settings › Data use: **On cellular** (default), Always or Off; iOS Low
+  Data Mode always counts. While saving, storm reports, SPC products, forecast discussions and chaser checks run less often.
+- Things you aren't looking at don't load: the NWS office feed (unless you turn it on in the background; damage surveys
+  are still checked every 15 minutes if they're announced), chaser stream frames (they load when you open the Chasers tab),
+  and spotter positions (only while the map shows them).
+
 ## Known limitations / ideas for later
 
 - Hasn't been tested on a real device yet. Please report anything odd (what you heard vs. what you expected).
@@ -191,6 +216,8 @@ Alert downloads are limited to your state + neighbors by default to save cellula
 - iOS can't play "critical alert" sounds through silent mode without an Apple entitlement; keep the ringer/volume up.
 - Scanner audio comes from Broadcastify's website (their player and ads). Their direct stream links need Broadcastify Premium;
   if you have it, paste a feed's direct link under Scanners › + to play it without the web page.
+- The mixer's "who's talking" detection measures each stream's audio. If iOS won't let it measure a stream, that feed still
+  plays but can't turn the others down.
 - Ideas: storm-track based (radar) ETAs, quiet hours, an iOS widget, Live Activities, directions relative to where you're driving ("ahead and to your left").
 
 ## For developers

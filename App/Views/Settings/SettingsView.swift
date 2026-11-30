@@ -43,7 +43,13 @@ struct SettingsView: View {
                     NavigationLink { RadioFrequenciesView() } label: { Label("Radio frequencies (NOAA, ham, GMRS)", systemImage: "radio") }
                     NavigationLink { OfficeFeedSettingsView() } label: { Label("NWS office feed", systemImage: "building.columns") }
                     NavigationLink { CustomLinksView() } label: { Label("My links", systemImage: "link") }
-                    NavigationLink { DataSettingsView() } label: { Label("Data sources & polling", systemImage: "arrow.triangle.2.circlepath.circle") }
+                    NavigationLink { DisplaySettingsView() } label: { Label("Home screen, flash & ticker", systemImage: "rectangle.grid.2x2") }
+                    NavigationLink { DataSettingsView() } label: {
+                        HStack {
+                            Label("Data use & polling", systemImage: "arrow.triangle.2.circlepath.circle")
+                            if model.savingData { Spacer(); Pill(text: "Saving", color: .green) }
+                        }
+                    }
                     NavigationLink { ImportExportView() } label: { Label("Import / export settings", systemImage: "square.and.arrow.up.on.square") }
                     NavigationLink { SourceStatusView() } label: { Label("Source status", systemImage: "checkmark.seal") }
                     NavigationLink { AboutView() } label: { Label("Help & about", systemImage: "questionmark.circle") }
@@ -317,6 +323,18 @@ struct DataSettingsView: View {
     var body: some View {
         Form {
             Section {
+                Picker("Data Saver", selection: $model.settings.general.data.saver) {
+                    ForEach(DataSaverMode.allCases, id: \.self) { m in Text(m.label).tag(m) }
+                }
+                LabeledContent("Now", value: "\(model.savingData ? "Saving" : "Normal") · \(model.network.description)")
+                Toggle("NWS office feed in the background", isOn: $model.settings.general.data.officeFeedInBackground)
+                Toggle("New chaser frames on every check", isOn: $model.settings.general.data.autoFrames)
+            } header: {
+                Text("Data Saver")
+            } footer: {
+                Text("Alerts are never slowed down. While saving: storm reports every 2+ min, SPC products every 5+ min, forecast discussions every 15+ min, chaser checks every 10+ min, and stream frames only when you open the Chasers tab or tap New frames. iOS Low Data Mode always counts as saving.\n\nThings you aren't looking at don't load at all: the NWS office feed (unless it's on in the background; damage surveys are still checked every 15 min when they're announced), chaser frames, and spotter positions (only while the map shows them).")
+            }
+            Section {
                 TextField("Email or website (optional)", text: $model.settings.general.contactInfo)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -359,7 +377,7 @@ struct DataSettingsView: View {
                 Button("Allow \"Always\" location") { model.location.requestAlways() }
             }
         }
-        .navigationTitle("Data & polling")
+        .navigationTitle("Data use & polling")
     }
 }
 

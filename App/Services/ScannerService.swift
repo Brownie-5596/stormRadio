@@ -18,8 +18,10 @@ final class ScannerService: NSObject, ObservableObject {
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
     @Published private(set) var webPlaying = false
-    @Published private(set) var streamPlaying = false
-    @Published private(set) var streamTitle: String?
+    /// Feeds playing in the mixer, most important first.
+    @Published private(set) var channels: [MixerChannel] = []
+    @Published private(set) var mixerPaused = false
+    private var pendingChannels = Set<String>()
     /// Title of the page that started playing.
     @Published private(set) var webPlayingTitle: String?
     /// Message shown at the top of the browser ("Finding Cleveland County…").
@@ -40,8 +42,7 @@ final class ScannerService: NSObject, ObservableObject {
     private var pendingGenre: Broadcastify.Genre = .all
     private var webViewStorage: WKWebView?
     private var observations: [NSKeyValueObservation] = []
-    private var player: AVPlayer?
-    private var itemObservation: NSKeyValueObservation?
+    private var mixerTimer: Timer?
     private var stateTimer: Timer?
     private var speaking = false
     private var suspendedForSpeech = false
@@ -77,12 +78,14 @@ final class ScannerService: NSObject, ObservableObject {
     var currentFeedID: Int? { pageURL.flatMap(Broadcastify.feedID(from:)) }
 
     /// Plays a feed's direct audio with your Premium login: no web page, no ads, turned down (not paused) while the radio talks.
-    func playPremium(feedID: Int, title: String) {
+    /// It joins whatever else is playing (`minutes`: stop after that long; `only`: replace the others).
+    func playPremium(feedID: Int, title: String, minutes: Int? = nil, only: Bool = false) {
         guard let header = premiumHeader else {
             notice = "Add your Broadcastify Premium login in Settings › Scanners to play feeds without the web page."
             return
         }
-        playStream(Broadcastify.premiumStreamURL(feedID: feedID), title: title, headers: ["Authorization": header])
+        addChannel(Broadcastify.premiumStreamURL(feedID: feedID), name: title, headers: ["Authorization": header], minutes: minutes, only: only,
+                   id: Broadcastify.feedURL(feedID).absoluteString)
     }
 
     /// Checks the login against a feed's audio server: "Works", "Wrong username or password"...
@@ -106,7 +109,18 @@ final class ScannerService: NSObject, ObservableObject {
         }
     }
 
+    var streamPlaying: Bool { !channels.isEmpty && !mixerPaused }
+
+    /// "Norman Police" or "3 feeds · EMSA first".
+    var streamTitle: String? {
+        guard let top = channels.first else { return nil }
+        return channels.count == 1 ? top.name : "\(channels.count) feeds · \(top.name) first"
+    }
+
     var isPlaying: Bool { webPlaying || streamPlaying }
+
+    /// Something is loaded (playing or paused): show the scanner bar.
+    var hasAudio: Bool { webPlaying || !channels.isEmpty }
 
     var nowPlayingTitle: String? {
         if streamPlaying { return streamTitle }
@@ -158,13 +172,13 @@ final class ScannerService: NSObject, ObservableObject {
         browserPresented = true
     }
 
-    /// A saved feed: streams play right away; web pages open in the browser.
-    func play(_ feed: ScannerFeed) {
+    /// A saved feed: Premium feeds and streams join the mixer; web pages open in the browser.
+    func play(_ feed: ScannerFeed, minutes: Int? = nil, only: Bool = false) {
         guard let url = URL(string: feed.url.trimmingCharacters(in: .whitespaces)) else { notice = "That link isn't valid."; return }
         if premiumConfigured, let id = Broadcastify.feedID(from: url) {
-            playPremium(feedID: id, title: feed.name)
+            playPremium(feedID: id, title: feed.name, minutes: minutes, only: only)
         } else if feed.isDirectStream {
-            playStream(url, title: feed.name)
+            addChannel(url, name: feed.name, minutes: minutes, only: only)
         } else if settings.openInSafari {
             UIApplication.shared.open(url)
         } else {
@@ -217,28 +231,53 @@ final class ScannerService: NSObject, ObservableObject {
         reportPlaying()
     }
 
+    /// Stops every feed in the mixer.
     func stopStream() {
-        player?.pause()
-        player = nil
-        itemObservation = nil
-        streamPlaying = false
-        streamTitle = nil
+        for ch in channels { ch.player.pause(); ch.observation = nil }
+        channels = []
+        mixerPaused = false
+        mixerTimer?.invalidate()
+        mixerTimer = nil
         reportPlaying()
     }
 
+    /// Pause / resume the whole mixer.
     func toggleStream() {
-        guard let p = player else { return }
-        if p.timeControlStatus == .paused { prepareSession(); p.play(); streamPlaying = true } else { p.pause(); streamPlaying = false }
+        guard !channels.isEmpty else { return }
+        mixerPaused.toggle()
+        if mixerPaused {
+            channels.forEach { $0.player.pause() }
+        } else {
+            stopWeb()
+            prepareSession()
+            channels.forEach { $0.player.play() }
+        }
         reportPlaying()
     }
 
-    // MARK: Streams
-
+    /// Replaces everything with one stream (used for "only this").
     func playStream(_ url: URL, title: String, headers: [String: String] = [:]) {
+        addChannel(url, name: title, headers: headers, only: true)
+    }
+
+    // MARK: Mixer
+
+    /// Adds a feed to the mixer (at the bottom of the priority list). Already playing: just updates its timer.
+    func addChannel(_ url: URL, name: String, headers: [String: String] = [:], minutes: Int? = nil, only: Bool = false, id: String? = nil) {
+        let key = id ?? url.absoluteString
+        let until = minutes.map { Date().addingTimeInterval(Double($0) * 60) }
         stopWeb()
-        stopStream()
         notice = nil
+        if only { for ch in channels where ch.id != key { remove(ch) } }
+        if let existing = channels.first(where: { $0.id == key }) {
+            existing.until = until
+            objectWillChange.send()
+            return
+        }
+        guard !pendingChannels.contains(key) else { return }
+        pendingChannels.insert(key)
         Task {
+            defer { pendingChannels.remove(key) }
             var target = url
             let ext = url.pathExtension.lowercased()
             if ext == "pls" || ext == "m3u" {
@@ -250,24 +289,134 @@ final class ScannerService: NSObject, ObservableObject {
             // Premium streams need the login header ("AVURLAssetHTTPHeaderFieldsKey" is the long-standing AVFoundation option for it).
             let asset = headers.isEmpty ? AVURLAsset(url: target) : AVURLAsset(url: target, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
             let item = AVPlayerItem(asset: asset)
-            itemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+            let player = AVPlayer(playerItem: item)
+            let ch = MixerChannel(id: key, name: name, player: player, until: until)
+            ch.observation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
                 let failed = item.status == .failed
                 let message = item.error?.localizedDescription
                 Task { @MainActor in
                     guard let self, failed else { return }
-                    self.streamPlaying = false
-                    self.notice = "Couldn't play \(title): \(message ?? "unknown error")"
-                    self.reportPlaying()
+                    ch.failed = message ?? "couldn't play"
+                    self.notice = "Couldn't play \(name): \(message ?? "unknown error")"
+                    self.objectWillChange.send()
                 }
             }
-            let p = AVPlayer(playerItem: item)
-            player = p
-            streamTitle = title
+            channels.append(ch)
             prepareSession()
-            p.volume = speaking && settings.pauseDuringSpeech ? 0.15 : 1
-            p.play()
-            streamPlaying = true
+            if mixerPaused {
+                // Adding a feed resumes the paused ones too.
+                mixerPaused = false
+                channels.forEach { $0.player.play() }
+            }
+            applyVolumes()
+            player.play()
+            startMixerTimer()
             reportPlaying()
+            // Measure its loudness so a busier, more important feed can talk over the others.
+            if let track = try? await asset.loadTracks(withMediaType: .audio).first,
+               let mix = MeterTap.audioMix(for: track, meter: ch.meter) {
+                item.audioMix = mix
+            }
+        }
+    }
+
+    func removeChannel(_ id: String) {
+        guard let ch = channels.first(where: { $0.id == id }) else { return }
+        remove(ch)
+        reportPlaying()
+    }
+
+    private func remove(_ ch: MixerChannel) {
+        ch.player.pause()
+        ch.observation = nil
+        channels.removeAll { $0.id == ch.id }
+        if channels.isEmpty {
+            mixerTimer?.invalidate()
+            mixerTimer = nil
+            mixerPaused = false
+        }
+    }
+
+    func moveChannels(from: IndexSet, to: Int) {
+        channels.move(fromOffsets: from, toOffset: to)
+        applyVolumes()
+    }
+
+    /// One tap: this feed becomes the most important.
+    func makeTop(_ id: String) {
+        guard let i = channels.firstIndex(where: { $0.id == id }), i > 0 else { return }
+        channels.insert(channels.remove(at: i), at: 0)
+        applyVolumes()
+    }
+
+    /// One tap: "EMS first", "Police first"...
+    func prioritize(_ category: FeedCategory) {
+        let order = ScannerMixer.prioritized(channels.map { $0.name }, first: category)
+        channels = order.map { channels[$0] }
+        applyVolumes()
+    }
+
+    func toggleMute(_ id: String) {
+        guard let ch = channels.first(where: { $0.id == id }) else { return }
+        ch.muted.toggle()
+        applyVolumes()
+        objectWillChange.send()
+    }
+
+    /// Keep a feed for `minutes` more (nil = until removed).
+    func setTimer(_ id: String, minutes: Int?) {
+        guard let ch = channels.first(where: { $0.id == id }) else { return }
+        ch.until = minutes.map { Date().addingTimeInterval(Double($0) * 60) }
+        objectWillChange.send()
+    }
+
+    /// Starts your usual lineup (saved feeds you marked) together, in its order. Feeds that only open as a web page
+    /// (no Premium login, not a direct stream) can't join the mixer and are skipped.
+    func playLineup(_ feeds: [ScannerFeed]) {
+        let playable = feeds.filter { f in
+            guard let u = URL(string: f.url.trimmingCharacters(in: .whitespaces)) else { return false }
+            return f.isDirectStream || (premiumConfigured && Broadcastify.feedID(from: u) != nil)
+        }
+        guard !playable.isEmpty else {
+            notice = "Your lineup plays together with a Broadcastify Premium login (Settings › Scanners) or direct stream links."
+            return
+        }
+        for f in playable { play(f) }
+    }
+
+    private func startMixerTimer() {
+        guard mixerTimer == nil else { return }
+        let t = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tickMixer() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        mixerTimer = t
+    }
+
+    /// Reads the meters, ends timed feeds, and sets every feed's volume from the priority rules.
+    private func tickMixer() {
+        let now = Date()
+        var changed = false
+        for ch in channels where ch.until.map({ $0 <= now }) ?? false {
+            remove(ch)
+            changed = true
+        }
+        let threshold = Float(settings.activityThreshold)
+        for ch in channels {
+            let raw = ch.meter.level.pointee
+            ch.level = max(raw, ch.level * 0.75)
+            if raw > threshold && !ch.muted { ch.lastTalk = now }
+        }
+        applyVolumes()
+        if changed { reportPlaying() }
+    }
+
+    private func applyVolumes() {
+        let vols = ScannerMixer.volumes(active: channels.map { $0.talking }, muted: channels.map { $0.muted }, mode: settings.priorityMode,
+                                        duck: Float(settings.duckVolume), background: Float(settings.backgroundVolume),
+                                        speaking: speaking && settings.pauseDuringSpeech, speechDuck: 0.15)
+        for (ch, v) in zip(channels, vols) where abs(ch.player.volume - v) > 0.01 {
+            ch.player.volume = v
         }
     }
 
@@ -281,14 +430,13 @@ final class ScannerService: NSObject, ObservableObject {
                 w.setAllMediaPlaybackSuspended(true, completionHandler: nil)
                 suspendedForSpeech = true
             }
-            player?.volume = 0.15
         } else {
             if suspendedForSpeech, let w = webViewStorage {
                 w.setAllMediaPlaybackSuspended(false, completionHandler: nil)
             }
             suspendedForSpeech = false
-            player?.volume = 1
         }
+        applyVolumes()
     }
 
     // MARK: Audio session
@@ -371,7 +519,8 @@ final class ScannerService: NSObject, ObservableObject {
         case "playing":
             webPlaying = true
             webPlayingTitle = Broadcastify.cleanTitle(pageTitle)
-            if streamPlaying { stopStream() }
+            // A web player can't be turned down like the mixer's feeds, so the mixer pauses (resume it from the scanner bar).
+            if streamPlaying { toggleStream() }
             if speaking && settings.pauseDuringSpeech { speechActivity(true) }
         case "paused":
             if !suspendedForSpeech { refreshPlaybackState() }

@@ -47,6 +47,12 @@ final class AppModel: ObservableObject {
     @Published var snoozedUntil: Date?
     @Published var selectedTab: Tab = .radio
     @Published var openAnnouncementID: String?
+    /// A new warning to flash at the top of the screen.
+    @Published var flash: Announcement?
+    /// What's on screen (so feeds nobody is looking at don't use data).
+    var officeFeedVisible = false
+    var chasersVisible = false
+    var mapChasersVisible = false
 
     enum Tab: Hashable { case radio, feed, chasers, products, map }
 
@@ -55,6 +61,7 @@ final class AppModel: ObservableObject {
     let sounds = SoundLibrary()
     let updates = UpdateChecker()
     let scanner = ScannerService()
+    let network = NetworkWatch()
     private let monitor: StormMonitor
     private let chaserMonitor: ChaserMonitor
     private var connection = ConnectionWatch()
@@ -85,6 +92,7 @@ final class AppModel: ObservableObject {
         updates.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         location.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         scanner.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
+        network.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         // Scanner audio keeps the audio session up; the radio pauses the scanner while it talks.
         scanner.onPlayingChanged = { [weak self] on in self?.speech.holdSession = on }
         speech.onActivityChanged = { [weak self] talking in self?.scanner.speechActivity(talking) }
@@ -186,6 +194,9 @@ final class AppModel: ObservableObject {
         speech.stopAll()
     }
 
+    /// Data Saver is holding back non-alert downloads right now (cellular / Low Data Mode, per your setting).
+    var savingData: Bool { settings.general.data.saving(cellular: network.expensive, lowDataMode: network.constrained) }
+
     private func due(_ key: String, every seconds: Int, now: Date) -> Bool {
         guard let last = lastPoll[key] else { return true }
         return now.timeIntervalSince(last) >= Double(max(10, seconds))
@@ -232,29 +243,40 @@ final class AppModel: ObservableObject {
             }
             lastCountyFIPS = c.fips
         }
-        if due("office", every: g.officeFeed.pollSeconds, now: now) {
+        // Alerts never wait. Everything else slows down while Data Saver is on, and loads only while you look at it
+        // unless something you hear depends on it.
+        let saving = savingData
+        // NWS office feed: the whole feed while you're looking at it (or in the background if you asked for that);
+        // otherwise just damage surveys, now and then, when they're announced.
+        if officeFeedVisible || g.data.officeFeedInBackground {
+            let every = officeFeedVisible ? g.officeFeed.pollSeconds : DataPlan.interval(g.officeFeed.pollSeconds, .officeFeed, saving: saving)
+            if due("office", every: every, now: now) {
+                lastPoll["office"] = now
+                deliver(await monitor.pollOfficeFeed(now: now))
+                await officeFeedSnapshot()
+            }
+        } else if profile.hwo.damageSurveyMode != .off, due("office", every: DataPlan.interval(900, .officeFeed, saving: saving), now: now) {
             lastPoll["office"] = now
-            deliver(await monitor.pollOfficeFeed(now: now))
-            officeProducts = await monitor.officeProducts
-            feedOffices = await monitor.feedOffices
-            officeFeedUpdated = Date()
+            deliver(await monitor.pollOfficeFeed(now: now, surveysOnly: true))
+            await officeFeedSnapshot()
         }
-        // Chasers: only in the background when you asked to hear who goes live (the Chasers tab refreshes itself).
-        if g.chasers.liveAlerts != .off, due("chasers", every: max(2, g.chasers.refreshMinutes) * 60, now: now) {
+        // Chasers: the Chasers tab refreshes itself while open; in the background only to hear who goes live.
+        if !chasersVisible, g.chasers.liveAlerts != .off,
+           due("chasers", every: DataPlan.interval(max(2, g.chasers.refreshMinutes) * 60, .chasers, saving: saving), now: now) {
             lastPoll["chasers"] = now
-            await refreshChasers()
+            await refreshChasers(background: true)
         }
-        if due("reports", every: g.reportPollSeconds, now: now) {
+        if due("reports", every: DataPlan.interval(g.reportPollSeconds, .reports, saving: saving), now: now) {
             lastPoll["reports"] = now
             deliver(await monitor.pollReports(now: now))
             didWork = true
         }
-        if due("spc", every: g.productPollSeconds, now: now) {
+        if due("spc", every: DataPlan.interval(g.productPollSeconds, .spc, saving: saving), now: now) {
             lastPoll["spc"] = now
             deliver(await monitor.pollSPC(now: now))
             didWork = true
         }
-        if due("afd", every: g.afdPollSeconds, now: now) {
+        if due("afd", every: DataPlan.interval(g.afdPollSeconds, .forecasts, saving: saving), now: now) {
             lastPoll["afd"] = now
             deliver(await monitor.pollAFD(now: now))
             didWork = true
@@ -330,6 +352,9 @@ final class AppModel: ObservableObject {
 
     private func deliver(_ list: [Announcement]) {
         guard !list.isEmpty else { return }
+        if let top = list.filter(settings.general.display.flashes).max(by: { $0.priority < $1.priority }) {
+            flash = top
+        }
         for a in list {
             feed.insert(a, at: 0)
             let snoozed = isSnoozed && a.priority < 9
@@ -364,10 +389,14 @@ final class AppModel: ObservableObject {
         let anns = await monitor.pollOfficeFeed(now: Date())
         if monitoring { deliver(anns) }
         lastPoll["office"] = Date()
+        await officeFeedSnapshot()
+        sourceStatus = await monitor.status
+    }
+
+    private func officeFeedSnapshot() async {
         officeProducts = await monitor.officeProducts
         feedOffices = await monitor.feedOffices
         officeFeedUpdated = Date()
-        sourceStatus = await monitor.status
     }
 
     /// Text for a product further down the list.
@@ -428,17 +457,29 @@ final class AppModel: ObservableObject {
 
     // MARK: Chasers
 
-    func refreshChasers() async {
+    /// Checks who's live. `background`: nobody's looking (Data Saver skips spotter positions then).
+    /// `frames`: also reload the stream pictures (nil = on the Chasers tab, if "New frames on every check" is on and
+    /// Data Saver isn't holding back).
+    func refreshChasers(background: Bool = false, frames: Bool? = nil) async {
         guard !chasersLoading else { return }
         chasersLoading = true
         defer { chasersLoading = false }
-        let anns = await chaserMonitor.refresh(now: Date(), from: currentReferencePoint, compass: profile.phrasing.compass)
+        let positions = !(background && savingData) || mapChasersVisible
+        let anns = await chaserMonitor.refresh(now: Date(), from: currentReferencePoint, compass: profile.phrasing.compass, positions: positions)
         if monitoring { deliver(anns) }
         chaserStates = await chaserMonitor.ordered
         spotters = await chaserMonitor.spotters
         chaserError = await chaserMonitor.lastError
         chasersUpdated = Date()
-        frameRefresh += 1
+        lastPoll["chasers"] = Date()
+        if frames ?? (chasersVisible && settings.general.data.autoFrames && !savingData) { frameRefresh += 1 }
+    }
+
+    /// SpotterNetwork positions only (the map's chaser layer).
+    func refreshChaserPositions() async {
+        await chaserMonitor.refreshPositions()
+        spotters = await chaserMonitor.spotters
+        chaserStates = await chaserMonitor.ordered
     }
     func readHWO() { Task { say(await monitor.hwoAnnouncement()) } }
     func readReports() { Task { say(await monitor.reportsSummary()) } }
@@ -489,6 +530,20 @@ final class AppModel: ObservableObject {
     }
 
     func isSavedScannerFeed(_ url: String) -> Bool { settings.general.scanner.favorites.contains { $0.url == url } }
+
+    /// Saves the feed if needed and puts it in "my usual lineup" (started with one tap).
+    func addToLineup(_ feed: ScannerFeed) {
+        saveScannerFeed(feed)
+        if !settings.general.scanner.lineup.contains(feed.url) { settings.general.scanner.lineup.append(feed.url) }
+    }
+
+    func toggleLineup(_ feed: ScannerFeed) {
+        if let i = settings.general.scanner.lineup.firstIndex(of: feed.url) {
+            settings.general.scanner.lineup.remove(at: i)
+        } else {
+            addToLineup(feed)
+        }
+    }
 
     var currentReferencePoint: GeoPoint? {
         let loc = profile.location
