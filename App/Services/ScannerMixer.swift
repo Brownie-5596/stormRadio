@@ -89,6 +89,12 @@ final class MixerChannel: Identifiable {
     var level: Float = 0
     var failed: String?
     var observation: NSKeyValueObservation?
+    /// Who's on the air per the stream's own "now playing" text (talkgroup / unit), when the feed sends it.
+    var detail: String?
+    /// The raw text last received (to ignore repeats).
+    var rawLabel: String?
+    var metadataListener: StreamMetadataListener?
+    var metadataObservation: NSKeyValueObservation?
 
     init(id: String, name: String, player: AVPlayer, until: Date?) {
         self.id = id
@@ -101,4 +107,75 @@ final class MixerChannel: Identifiable {
     /// The tap is delivering audio, so talk-over can work for this feed.
     var metered: Bool { meter.callbacks.pointee > 0 }
     var talking: Bool { Date().timeIntervalSince(lastTalk) < 1.5 }
+}
+
+/// Receives a stream's timed metadata (Icecast "StreamTitle": the talkgroup / unit many scanner feeds send).
+final class StreamMetadataListener: NSObject, AVPlayerItemMetadataOutputPushDelegate {
+    private let onText: @MainActor (String) -> Void
+
+    init(_ onText: @escaping @MainActor (String) -> Void) {
+        self.onText = onText
+    }
+
+    func metadataOutput(_ output: AVPlayerItemMetadataOutput, didOutputTimedMetadataGroups groups: [AVTimedMetadataGroup],
+                        from track: AVPlayerItemTrack?) {
+        deliver(groups.flatMap { $0.items })
+    }
+
+    /// Passes on the first title-like item.
+    func deliver(_ items: [AVMetadataItem]) {
+        let titles = items.filter(Self.isTitle)
+        guard !titles.isEmpty else { return }
+        let handler = onText
+        Task { @MainActor in
+            for item in titles {
+                if let text = try? await item.load(.stringValue), !text.isEmpty {
+                    handler(text)
+                    return
+                }
+            }
+        }
+    }
+
+    static func isTitle(_ item: AVMetadataItem) -> Bool {
+        if item.identifier == .icyMetadataStreamTitle || item.commonKey == .commonKeyTitle { return true }
+        return (item.key as? String)?.lowercased() == "streamtitle"
+    }
+}
+
+/// The scanner's "recent traffic": who talked, when, and on what talkgroup. Kept apart from `ScannerService` so a new
+/// transmission only refreshes the views showing traffic, not the whole app.
+@MainActor
+final class ScannerActivity: ObservableObject {
+    @Published private(set) var log: [TalkEntry] = []
+    private var tracker = TalkTracker()
+
+    /// Called on every mixer tick with the feeds' talking state.
+    func tick(_ channels: [MixerChannel], now: Date) {
+        var changed = false
+        for ch in channels where ch.metered {
+            if tracker.talking(ch.talking && !ch.muted, feedID: ch.id, feedName: ch.name, at: now, lastTalk: ch.lastTalk) { changed = true }
+        }
+        if changed { log = tracker.entries }
+    }
+
+    func label(_ text: String?, for ch: MixerChannel, now: Date) {
+        if tracker.label(text, feedID: ch.id, feedName: ch.name, at: now) { log = tracker.entries }
+    }
+
+    /// The mixer paused: nothing is on the air any more.
+    func paused(_ channels: [MixerChannel], now: Date) {
+        var changed = false
+        for ch in channels where tracker.talking(false, feedID: ch.id, feedName: ch.name, at: now, lastTalk: ch.lastTalk) { changed = true }
+        if changed { log = tracker.entries }
+    }
+
+    func ended(_ ch: MixerChannel, now: Date) {
+        if tracker.ended(feedID: ch.id, at: now) { log = tracker.entries }
+    }
+
+    func clear() {
+        tracker = TalkTracker()
+        log = []
+    }
 }

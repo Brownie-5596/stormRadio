@@ -84,6 +84,10 @@ something **changes**.
   **Skywarn first**; or drag, or ⤒ to make one the top. Mute a feed, or listen to one **for 30 min / 1 h / 2 h** (it drops
   off by itself). Hold a feed for "only this feed". Mark saved feeds as your **usual lineup** and start them all with one tap.
   The Radio tab's scanner bar has the same priority buttons and shows who's talking.
+- **Who's talking**: the scanner bar on the Radio tab shows which feed is on the air right now (in green) and, when the feed
+  sends it, the talkgroup or unit ("OKC PD Dispatch · radio 1234567"; most trunked-system feeds do). When it's quiet it shows
+  who talked last and how long ago. Each feed in the mixer shows its talkgroup, and **Recent traffic** lists every
+  transmission with the time, feed, talkgroup and length. (Talkgroup names come from the feed and can trail the audio by a few seconds.)
 - **Local scanner news accounts** (like Omaha Scanner on X) for the state you're in, on the Scanners page; add your own.
 - Shows how many feeds each county has once Storm Radio has learned that state's list (the first time you open a county there).
 

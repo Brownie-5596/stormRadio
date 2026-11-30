@@ -12,6 +12,11 @@ struct ScannerView: View {
         List {
             if !model.scanner.channels.isEmpty {
                 Section { ScannerMixerCard() }
+                Section {
+                    RecentTrafficList(activity: model.scanner.activity, limit: 5)
+                } header: {
+                    Text("Recent traffic")
+                }
             } else if model.scanner.isPlaying {
                 Section { ScannerNowPlaying() }
             }
@@ -236,12 +241,13 @@ struct ScannerNowPlaying: View {
                     .symbolEffect(.variableColor.iterative, isActive: s.isPlaying)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(s.mixerPaused && !s.webPlaying ? "Scanner · paused" : "Scanner").font(.caption).foregroundStyle(.secondary)
-                    Text(s.nowPlayingTitle ?? s.streamTitle ?? "Scanner").font(.subheadline.weight(.semibold)).lineLimit(2)
-                    if s.channels.count > 1 {
-                        TalkingLine(channels: s.channels)
-                    } else if model.settings.general.scanner.pauseDuringSpeech {
-                        Text(s.channels.isEmpty ? "Pauses while Storm Radio talks" : "Turned down while Storm Radio talks")
-                            .font(.caption2).foregroundStyle(.secondary)
+                    if !s.channels.isEmpty && !s.mixerPaused && !s.webPlaying {
+                        ScannerOnAir(channels: s.channels, activity: s.activity, title: s.streamTitle ?? "Scanner")
+                    } else {
+                        Text(s.nowPlayingTitle ?? s.streamTitle ?? "Scanner").font(.subheadline.weight(.semibold)).lineLimit(2)
+                        if s.channels.isEmpty && model.settings.general.scanner.pauseDuringSpeech {
+                            Text("Pauses while Storm Radio talks").font(.caption2).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 Spacer()
@@ -265,17 +271,82 @@ struct ScannerNowPlaying: View {
     }
 }
 
-/// "EMSA talking" — redrawn on its own clock (the mixer's meters don't refresh the whole screen).
-private struct TalkingLine: View {
+/// Who's talking right now (the feed and, when it sends it, the talkgroup or unit), or who talked last and when.
+/// Redrawn on its own clock: the mixer's meters don't refresh the rest of the screen.
+struct ScannerOnAir: View {
     let channels: [MixerChannel]
+    @ObservedObject var activity: ScannerActivity
+    /// Shown while nobody's talking ("Norman Police", "3 feeds · EMSA first").
+    let title: String
+
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-            if let ch = channels.first(where: { $0.talking && !$0.muted }) {
-                Label("\(ch.name) talking", systemImage: "waveform").font(.caption2).foregroundStyle(.green).lineLimit(1)
-            } else {
-                Text(channels.contains(where: { $0.metered }) ? "Quiet" : "Listening").font(.caption2).foregroundStyle(.secondary)
+        TimelineView(.periodic(from: .now, by: 0.4)) { ctx in
+            VStack(alignment: .leading, spacing: 2) {
+                if let ch = channels.first(where: { $0.talking && !$0.muted }) {
+                    Label(ch.name, systemImage: "waveform")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.green)
+                        .lineLimit(1)
+                    Text(ch.detail ?? "Talking now")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                        .lineLimit(1)
+                } else {
+                    Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(lastLine(now: ctx.date)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// "Last: Norman Police · OPD Dispatch · 12 s ago".
+    private func lastLine(now: Date) -> String {
+        if let e = activity.log.first {
+            let single = channels.count == 1 && channels[0].id == e.feedID
+            let who = [single ? nil : e.feedName, e.detail].compactMap { $0 }.joined(separator: " · ")
+            return who.isEmpty ? "Last heard \(e.agoText(now: now))" : "Last: \(who) · \(e.agoText(now: now))"
+        }
+        if let d = channels.compactMap({ $0.detail }).first { return d }
+        return channels.contains(where: { $0.metered }) ? "Quiet so far" : "Listening"
+    }
+}
+
+/// Recent transmissions, newest first.
+struct RecentTrafficList: View {
+    @ObservedObject var activity: ScannerActivity
+    var limit = 60
+
+    var body: some View {
+        if activity.log.isEmpty {
+            Text("Each transmission shows up here with the time, the feed and, when the feed sends it, the talkgroup or unit.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        ForEach(activity.log.prefix(limit)) { e in TrafficRow(entry: e) }
+    }
+}
+
+struct TrafficRow: View {
+    let entry: TalkEntry
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(entry.start.formatted(date: .omitted, time: .standard))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(entry.feedName).font(.subheadline).lineLimit(1)
+                if let d = entry.detail { Text(d).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            }
+            Spacer(minLength: 4)
+            if entry.end == nil {
+                Image(systemName: "waveform").foregroundStyle(.green).accessibilityLabel("On the air")
+            } else if let d = entry.durationText, (entry.duration ?? 0) > 0 {
+                Text(d).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -620,22 +691,29 @@ struct MixerRow: View {
         HStack(spacing: 10) {
             Text("\(rank)").font(.caption.monospacedDigit().bold()).frame(width: 18)
                 .foregroundStyle(rank == 1 ? Color.green : Color.secondary)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(channel.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    .foregroundStyle(channel.muted ? Color.secondary : Color.primary)
-                HStack(spacing: 6) {
-                    ForEach(FeedCategory.allCases.filter { channel.categories.contains($0) }, id: \.self) { c in
-                        Text(c.label).font(.caption2).foregroundStyle(.secondary)
+            // Redrawn on its own clock (talking, talkgroup and meter) so the rest of the app doesn't re-render.
+            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                let on = channel.talking && !channel.muted
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 4) {
+                        if on { Image(systemName: "waveform").foregroundStyle(.green) }
+                        Text(channel.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            .foregroundStyle(channel.muted ? Color.secondary : (on ? Color.green : Color.primary))
                     }
-                    if let u = channel.until { Text("until \(u.formatted(date: .omitted, time: .shortened))").font(.caption2).foregroundStyle(.orange) }
-                    if let f = channel.failed { Text(f).font(.caption2).foregroundStyle(.red).lineLimit(1) }
-                }
-                // Activity meter (redrawn on its own clock so the rest of the app doesn't re-render).
-                TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+                    if let d = channel.detail {
+                        Text(d).font(.caption).foregroundStyle(on ? Color.green : Color.secondary).lineLimit(1)
+                    }
+                    HStack(spacing: 6) {
+                        ForEach(FeedCategory.allCases.filter { channel.categories.contains($0) }, id: \.self) { c in
+                            Text(c.label).font(.caption2).foregroundStyle(.secondary)
+                        }
+                        if let u = channel.until { Text("until \(u.formatted(date: .omitted, time: .shortened))").font(.caption2).foregroundStyle(.orange) }
+                        if let f = channel.failed { Text(f).font(.caption2).foregroundStyle(.red).lineLimit(1) }
+                    }
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
                             Capsule().fill(Color.secondary.opacity(0.15))
-                            Capsule().fill(channel.talking ? Color.green : Color.secondary.opacity(0.5))
+                            Capsule().fill(on ? Color.green : Color.secondary.opacity(0.5))
                                 .frame(width: geo.size.width * CGFloat(min(1, channel.level * 4)))
                         }
                     }
@@ -693,6 +771,13 @@ struct ScannerMixerView: View {
                     }
                     .onMove { s.moveChannels(from: $0, to: $1) }
                     .onDelete { idx in idx.map { s.channels[$0].id }.forEach(s.removeChannel) }
+                }
+                Section {
+                    RecentTrafficList(activity: s.activity)
+                } header: {
+                    Text("Recent traffic")
+                } footer: {
+                    Text("Who talked and when. Talkgroup and unit names come from the feed itself (not every feed sends them) and can trail the audio by a few seconds.")
                 }
                 Section {
                     Button { s.toggleStream() } label: { Label(s.mixerPaused ? "Resume all" : "Pause all", systemImage: s.mixerPaused ? "play.fill" : "pause.fill") }

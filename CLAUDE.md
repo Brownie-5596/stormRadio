@@ -23,6 +23,8 @@ AFDs and storm reports aloud, filtered by a per-profile configuration. See READM
   - `Scanners.swift` — `Broadcastify` URLs (state page = `/listen/stid/<state FIPS>`, county page = `/listen/ctid/<RR id>`),
     `harvestScript` (JS run on a state page → county links), `ScannerDirectory` (learned ctids, saved by the app), `ScannerFeed`,
     mixer rules (`FeedCategory` from feed names, `ScannerPriorityMode`, `ScannerMixer.volumes` = talk-over ducking), `ScannerAccount`.
+  - `ScannerTalk.swift` — `ScannerMetadata.clean` (stream "now playing" text → talkgroup + radio ID; drops "Scanning..." and the
+    feed's own name), `TalkTracker` (recent-traffic log from meter talk start/stop; late tags attach to the current/just-ended call).
   - `Preferences.swift` — `DataSettings`/`DataPlan` (Data Saver intervals; alerts never slowed), `QuickAction` (Radio tab buttons),
     `DisplaySettings` (flash banner, ticker, button order).
   - `ResourceLinks.swift` — built-in link templates (all checked to load) + `{placeholder}` filling, IEM event page URL.
@@ -54,7 +56,8 @@ AFDs and storm reports aloud, filtered by a per-profile configuration. See READM
   `ScannerService` keeps ONE persistent `WKWebView` (parked invisibly in the window when the sheet closes so audio continues),
   learns Broadcastify county IDs from state pages, plays direct streams in a mixer (one AVPlayer per `MixerChannel`, priority
   order = array order; `ScannerMixer.swift` meters each with an MTAudioProcessingTap; a 0.15 s timer applies
-  `ScannerMixer.volumes`), and pauses/ducks during speech (`SpeechCenter.onActivityChanged`). While it plays, `SpeechCenter.holdSession` keeps the audio session active and never
+  `ScannerMixer.volumes`; `StreamMetadataListener` reads each stream's ICY title = talkgroup; `ScannerActivity` is the traffic
+  log, a separate ObservableObject so transmissions don't re-render the whole app), and pauses/ducks during speech (`SpeechCenter.onActivityChanged`). While it plays, `SpeechCenter.holdSession` keeps the audio session active and never
   deactivates/reconfigures it (that would stop the scanner). `App/Intents/StormRadioShortcuts.swift` = Siri/App Shortcuts using `AppModel.shared`.
   Radio tab: `QuickButtonGrid` + `MoreActionsSheet`, `AlertTicker`, and `FlashBanner` (overlay in `ContentView`, set via
   `AppModel.flash` in `deliver()`) live in `HomeWidgets.swift`. Data Saver: `NetworkWatch` (NWPathMonitor) → `AppModel.savingData`;

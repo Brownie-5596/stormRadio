@@ -21,6 +21,8 @@ final class ScannerService: NSObject, ObservableObject {
     /// Feeds playing in the mixer, most important first.
     @Published private(set) var channels: [MixerChannel] = []
     @Published private(set) var mixerPaused = false
+    /// Who's been talking (recent traffic), observed separately by the views that show it.
+    let activity = ScannerActivity()
     private var pendingChannels = Set<String>()
     /// Title of the page that started playing.
     @Published private(set) var webPlayingTitle: String?
@@ -233,7 +235,12 @@ final class ScannerService: NSObject, ObservableObject {
 
     /// Stops every feed in the mixer.
     func stopStream() {
-        for ch in channels { ch.player.pause(); ch.observation = nil }
+        for ch in channels {
+            ch.player.pause()
+            ch.observation = nil
+            ch.metadataObservation = nil
+            activity.ended(ch, now: Date())
+        }
         channels = []
         mixerPaused = false
         mixerTimer?.invalidate()
@@ -247,6 +254,7 @@ final class ScannerService: NSObject, ObservableObject {
         mixerPaused.toggle()
         if mixerPaused {
             channels.forEach { $0.player.pause() }
+            activity.paused(channels, now: Date())
         } else {
             stopWeb()
             prepareSession()
@@ -301,6 +309,7 @@ final class ScannerService: NSObject, ObservableObject {
                     self.objectWillChange.send()
                 }
             }
+            listenForTalkgroups(item, ch)
             channels.append(ch)
             prepareSession()
             if mixerPaused {
@@ -326,9 +335,35 @@ final class ScannerService: NSObject, ObservableObject {
         reportPlaying()
     }
 
+    /// Many feeds send the talkgroup / unit on the air as the stream's "now playing" text.
+    private func listenForTalkgroups(_ item: AVPlayerItem, _ ch: MixerChannel) {
+        let listener = StreamMetadataListener { [weak self, weak ch] text in
+            guard let self, let ch else { return }
+            self.streamLabel(text, for: ch)
+        }
+        let output = AVPlayerItemMetadataOutput(identifiers: nil)
+        output.setDelegate(listener, queue: .main)
+        item.add(output)
+        ch.metadataListener = listener
+        // Some streams only show up through the older timedMetadata property; repeats are ignored.
+        ch.metadataObservation = item.observe(\.timedMetadata, options: [.new]) { item, _ in
+            listener.deliver(item.timedMetadata ?? [])
+        }
+    }
+
+    private func streamLabel(_ raw: String, for ch: MixerChannel) {
+        guard raw != ch.rawLabel else { return }
+        ch.rawLabel = raw
+        let label = ScannerMetadata.clean(raw, feedName: ch.name)?.text
+        ch.detail = label
+        activity.label(label, for: ch, now: Date())
+    }
+
     private func remove(_ ch: MixerChannel) {
         ch.player.pause()
         ch.observation = nil
+        ch.metadataObservation = nil
+        activity.ended(ch, now: Date())
         channels.removeAll { $0.id == ch.id }
         if channels.isEmpty {
             mixerTimer?.invalidate()
@@ -407,6 +442,7 @@ final class ScannerService: NSObject, ObservableObject {
             ch.level = max(raw, ch.level * 0.75)
             if raw > threshold && !ch.muted { ch.lastTalk = now }
         }
+        if !mixerPaused { activity.tick(channels, now: now) }
         applyVolumes()
         if changed { reportPlaying() }
     }
