@@ -109,6 +109,8 @@ public struct WeatherAlert: Codable, Identifiable, Hashable, Sendable {
     public var instruction: String?
     public var areaDesc: String
     public var ugc: [String]
+    /// County FIPS codes with a leading subdivision digit ("040027"), from the alert's geocode.
+    public var sameCodes: [String] = []
     public var affectedZones: [String]
     public var references: [String]
     public var vtec: [VTEC]
@@ -354,6 +356,7 @@ public enum NWSAlertParser {
         a.instruction = p.instruction
         a.areaDesc = p.areaDesc ?? ""
         a.ugc = p.geocode?["UGC"] ?? []
+        a.sameCodes = p.geocode?["SAME"] ?? []
         a.affectedZones = p.affectedZones ?? []
         a.references = (p.references ?? []).compactMap { $0.identifier }
         a.geometry = f.geometry?.shape

@@ -253,6 +253,7 @@ struct SPCSettingsView: View {
 
 struct AFDSettingsView: View {
     @Binding var afd: AFDSettings
+    @Binding var hwo: HWOSettings
     static let commonSections = ["UPDATE", "KEY MESSAGES", "SYNOPSIS", "DISCUSSION", "NEAR TERM", "SHORT TERM", "LONG TERM", "AVIATION", "FIRE WEATHER", "HYDROLOGY"]
 
     var body: some View {
@@ -280,6 +281,17 @@ struct AFDSettingsView: View {
                 ForEach(Self.commonSections, id: \.self) { s in
                     Toggle(s.capitalized, isOn: toggle(s, in: $afd.readSectionsOnDemand))
                 }
+            }
+            Section {
+                Toggle("Download the outlook", isOn: $hwo.enabled)
+                ModePicker(title: "When a new one comes out", mode: $hwo.mode)
+                Toggle("Speak it when spotters may be needed", isOn: $hwo.speakSpotterActivation)
+                TonePicker(tone: $hwo.tone)
+                PriorityStepper(priority: $hwo.priority)
+            } header: {
+                Text("Hazardous weather outlook")
+            } footer: {
+                Text("Your NWS office's outlook for today and the week, including whether storm spotters may be activated. Not every office issues one. It's in the Products tab (NWS) and the Weather outlook button.")
             }
         }
         .navigationTitle("Forecast discussions")

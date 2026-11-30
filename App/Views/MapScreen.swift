@@ -13,6 +13,8 @@ struct MapScreen: View {
     @State private var camera: MapCameraPosition = .userLocation(fallback: .automatic)
     @State private var selected: [ActiveAlertInfo] = []
     @State private var showSheet = false
+    @State private var tappedCounty: County?
+    @State private var tapScanners = true
     @State private var showReports = true
     @State private var showMDs = true
     @State private var showOutOfRange = true
@@ -68,7 +70,12 @@ struct MapScreen: View {
                     guard let c = proxy.convert(pt, from: .local) else { return }
                     let p = GeoPoint(c)
                     selected = model.activeAlerts.filter { $0.alert.geometry.map { Geo.contains($0, p) } ?? false }
-                    showSheet = !selected.isEmpty
+                    tappedCounty = tapScanners ? CountyDirectory.nearest(to: p) : nil
+                    showSheet = !selected.isEmpty || tappedCounty != nil
+                    if tapScanners {
+                        // The closest county center can be wrong near a border; ask the NWS which county this is.
+                        Task { if let exact = await model.county(at: p) { tappedCounty = exact } }
+                    }
                 }
             }
             .navigationTitle("Map")
@@ -79,18 +86,37 @@ struct MapScreen: View {
                         Toggle("Storm reports", isOn: $showReports)
                         Toggle("Mesoscale discussions", isOn: $showMDs)
                         Toggle("Alerts outside my distances", isOn: $showOutOfRange)
+                        Toggle("Tap for scanners", isOn: $tapScanners)
                     } label: { Image(systemName: "square.3.layers.3d") }
                 }
             }
             .sheet(isPresented: $showSheet) {
                 NavigationStack {
-                    List(selected) { info in
-                        NavigationLink { AlertDetailView(info: info) } label: { AlertRow(info: info) }
+                    List {
+                        if !selected.isEmpty {
+                            Section("Alerts here") {
+                                ForEach(selected) { info in
+                                    NavigationLink { AlertDetailView(info: info) } label: { AlertRow(info: info) }
+                                }
+                            }
+                        }
+                        if let c = tappedCounty {
+                            Section {
+                                CountyScannerRow(county: c, detail: "Scanners here")
+                                let others = selected.flatMap { CountyDirectory.counties(for: $0.alert) }
+                                    .reduce(into: [County]()) { out, x in if x != c && !out.contains(x) { out.append(x) } }
+                                ForEach(others.prefix(6)) { x in CountyScannerRow(county: x, detail: "In this alert") }
+                            } header: {
+                                Text("Scanners")
+                            } footer: {
+                                Text("Turn this off with the layers button.")
+                            }
+                        }
                     }
-                    .navigationTitle("Alerts here")
+                    .navigationTitle(selected.isEmpty ? (tappedCounty?.displayName ?? "Here") : "Here")
                     .navigationBarTitleDisplayMode(.inline)
                 }
-                .presentationDetents([.medium, .large])
+                .presentationDetents(selected.isEmpty ? [.height(220), .medium] : [.medium, .large])
             }
         }
     }

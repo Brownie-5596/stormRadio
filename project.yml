@@ -30,6 +30,9 @@ targets:
         UIBackgroundModes: [audio, location, fetch]
         NSLocationWhenInUseUsageDescription: Storm Radio uses your location to announce warnings, storm reports and storms headed your way.
         NSLocationAlwaysAndWhenInUseUsageDescription: Storm Radio keeps tracking your location in the background so it can tell you when you drive into a warning or a storm is headed your way.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoadsForMedia: true
+          NSAllowsArbitraryLoadsInWebContent: true
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         ITSAppUsesNonExemptEncryption: false

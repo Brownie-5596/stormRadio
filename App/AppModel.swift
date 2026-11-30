@@ -7,6 +7,9 @@ import StormRadioCore
 /// App-wide state: settings, the monitor loop, the feed and the speech queue.
 @MainActor
 final class AppModel: ObservableObject {
+    /// The one instance (shared with Siri / Shortcuts actions).
+    static let shared = AppModel()
+
     @Published var settings: AppSettings {
         didSet { settingsChanged() }
     }
@@ -17,6 +20,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var watches: [SPCWatch] = []
     @Published private(set) var outlooks: [Int: OutlookSummary] = [:]
     @Published private(set) var afds: [String: AreaForecastDiscussion] = [:]
+    @Published private(set) var hwos: [String: HazardousWeatherOutlook] = [:]
     @Published private(set) var productsLoading = false
     @Published private(set) var productsUpdated: Date?
     @Published private(set) var sourceStatus: [String: SourceStatus] = [:]
@@ -33,7 +37,9 @@ final class AppModel: ObservableObject {
     let location = LocationService()
     let sounds = SoundLibrary()
     let updates = UpdateChecker()
+    let scanner = ScannerService()
     private let monitor: StormMonitor
+    private var connection = ConnectionWatch()
     private var loopTask: Task<Void, Never>?
     private var saveTask: Task<Void, Never>?
     private var applyTask: Task<Void, Never>?
@@ -59,6 +65,10 @@ final class AppModel: ObservableObject {
         sounds.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         updates.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         location.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
+        scanner.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
+        // Scanner audio keeps the audio session up; the radio pauses the scanner while it talks.
+        scanner.onPlayingChanged = { [weak self] on in self?.speech.holdSession = on }
+        speech.onActivityChanged = { [weak self] talking in self?.scanner.speechActivity(talking) }
     }
 
     var profile: Profile {
@@ -101,6 +111,7 @@ final class AppModel: ObservableObject {
         speech.pronunciations = settings.general.pronunciations
         speech.interrupts = profile.interrupts
         speech.keepAlive = monitoring && settings.general.keepAliveAudio
+        if scanner.settings != settings.general.scanner { scanner.settings = settings.general.scanner }
         UIApplication.shared.isIdleTimerDisabled = monitoring && settings.general.keepScreenOn
     }
 
@@ -135,6 +146,7 @@ final class AppModel: ObservableObject {
         applyLocalSettings()
         lastPoll = [:]
         monitorStart = Date()
+        connection = ConnectionWatch()
         Task { [monitor] in await monitor.requestStartupSummary() }
         loopTask?.cancel()
         loopTask = Task { [weak self] in
@@ -183,6 +195,15 @@ final class AppModel: ObservableObject {
             deliver(await monitor.pollAlerts(now: now))
             lastAlertPoll = Date()
             didWork = true
+            // Silence shouldn't be mistaken for "all clear": say so when alerts stop arriving.
+            let lastSuccess = await monitor.status["NWS alerts"]?.lastSuccess
+            if let a = connection.check(lastSuccess: lastSuccess, startedAt: monitorStart, now: Date(), minutes: g.connectionWarningMinutes) {
+                deliver([a])
+            }
+        }
+        if due("sun", every: 60, now: now) {
+            lastPoll["sun"] = now
+            if let a = await monitor.sunsetReminder(now: now) { deliver([a]) }
         }
         if due("reports", every: g.reportPollSeconds, now: now) {
             lastPoll["reports"] = now
@@ -217,6 +238,7 @@ final class AppModel: ObservableObject {
         watches = await monitor.watches
         outlooks = await monitor.outlooks
         afds = await monitor.afds
+        hwos = await monitor.hwos
         sourceStatus = await monitor.status
         pointInfo = await monitor.pointInfo
     }
@@ -290,6 +312,7 @@ final class AppModel: ObservableObject {
     func readLatestMD(nearest: Bool = false) { Task { say(await monitor.mdAnnouncement(nearest: nearest)) } }
     func readOutlook(day: Int) { Task { say(await monitor.outlookAnnouncement(day: day)) } }
     func readAFD() { Task { say(await monitor.afdAnnouncement()) } }
+    func readHWO() { Task { say(await monitor.hwoAnnouncement()) } }
     func readReports() { Task { say(await monitor.reportsSummary()) } }
     func readWatches() { Task { say(await monitor.watchAnnouncement()) } }
 
@@ -312,6 +335,32 @@ final class AppModel: ObservableObject {
         feed.removeAll { ids.contains($0.id) }
         Storage.save(feed: feed)
     }
+
+    // MARK: Scanners & links
+
+    /// The county you're in (NWS county, or the closest one before the NWS lookup finishes).
+    var yourCounty: County? {
+        if let ugc = pointInfo?.countyUGC, let c = CountyDirectory.county(ugc: ugc),
+           let ref = currentReferencePoint, Geo.distanceMiles(pointInfo?.point ?? ref, ref) < 5 {
+            return c
+        }
+        return currentReferencePoint.flatMap(CountyDirectory.nearest(to:))
+    }
+
+    /// The county containing a point (asks the NWS; falls back to the closest county).
+    func county(at p: GeoPoint) async -> County? {
+        if let ugc = try? await monitor.client.countyUGC(at: p), let c = CountyDirectory.county(ugc: ugc) { return c }
+        return CountyDirectory.nearest(to: p)
+    }
+
+    var linkContext: LinkContext { LinkContext(point: currentReferencePoint, info: pointInfo) }
+
+    func saveScannerFeed(_ feed: ScannerFeed) {
+        guard !settings.general.scanner.favorites.contains(where: { $0.url == feed.url }) else { return }
+        settings.general.scanner.favorites.append(feed)
+    }
+
+    func isSavedScannerFeed(_ url: String) -> Bool { settings.general.scanner.favorites.contains { $0.url == url } }
 
     var currentReferencePoint: GeoPoint? {
         let loc = profile.location

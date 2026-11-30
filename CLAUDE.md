@@ -18,6 +18,13 @@ AFDs and storm reports aloud, filtered by a per-profile configuration. See READM
     who/verb/detail), `TimeText` ("946 PM CDT" → "9:46 PM"), situation line, rain totals, emergency area.
   - `NWSTextProduct.swift` — raw NWS text warning parser (VTEC segments, LAT…LON, TIME…MOT…LOC, IBW tags), `EventReplay`
     (what /alerts/active would have shown over time), `IEMArchive` (IEM AFOS text archive), `PastEvent.all` (curated replays).
+  - `Counties.swift` + generated `CountyData.swift` (Census 2020 gazetteer via `tools/make_county_table.py`; 2020 keeps CT's
+    8 counties, matching NWS/scanner sites): `CountyDirectory` lookups by FIPS, UGC (`OKC027`), SAME (`040027`), distance, name.
+  - `Scanners.swift` — `Broadcastify` URLs (state page = `/listen/stid/<state FIPS>`, county page = `/listen/ctid/<RR id>`),
+    `harvestScript` (JS run on a state page → county links), `ScannerDirectory` (learned ctids, saved by the app), `ScannerFeed`.
+  - `ResourceLinks.swift` — built-in link templates (all checked to load) + `{placeholder}` filling, IEM event page URL.
+  - `HazardousWeatherOutlook.swift` — HWO parser (segments by UGC, day one / days 2–7 / spotter statement), spoken text.
+  - `Awareness.swift` — `ConnectionWatch` (no-data warning), `SunTimes` (NOAA sunrise/sunset).
   - `SpeechText.swift` — `SpeechRewriter` (pronunciations + weather jargon with position mapping for highlights), sentence splitter.
   - `ToneSynth.swift` — built-in tones generated as PCM. `ToneID` is string-backed; `custom:<file>` = user sound in Documents/Sounds
     (played by the app's `TonePlayer` via AVAudioPlayer, falls back to double beep if missing).
@@ -27,6 +34,10 @@ AFDs and storm reports aloud, filtered by a per-profile configuration. See READM
   `SpeechRewriter`, and picks voices through `VoiceCatalog` (best installed Premium/Enhanced voice when none chosen).
   Settings › Replay a real past event (`ReplayView`) runs `PastEvent`s through a separate `StormMonitor`. `AppModel` (@MainActor) owns the monitor loop, `SpeechCenter` (priority queue, interrupts,
   AVSpeechSynthesizer, audio session ducking), `TonePlayer` (AVAudioEngine + silent keep-alive), `LocationService`, `NotificationService`, `Storage`.
+  `ScannerService` keeps ONE persistent `WKWebView` (parked invisibly in the window when the sheet closes so audio continues),
+  learns Broadcastify county IDs from state pages, plays direct streams with AVPlayer, and pauses/ducks during speech
+  (`SpeechCenter.onActivityChanged`). While it plays, `SpeechCenter.holdSession` keeps the audio session active and never
+  deactivates/reconfigures it (that would stop the scanner). `App/Intents/StormRadioShortcuts.swift` = Siri/App Shortcuts using `AppModel.shared`.
 - `project.yml` — XcodeGen; `.xcodeproj` is generated and git-ignored.
 - `tools/settings-editor.src.html` → `tools/settings-editor.html` via `tools/build_settings_editor.py <defaults.json>` (embeds defaults).
 

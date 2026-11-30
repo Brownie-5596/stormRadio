@@ -577,6 +577,46 @@ public struct AFDSettings: Codable, Hashable, Sendable {
     }
 }
 
+/// Hazardous Weather Outlook from your NWS office (and the AFD offices you follow).
+public struct HWOSettings: Codable, Hashable, Sendable {
+    /// Download it (Products tab, "Weather outlook" button).
+    public var enabled: Bool
+    /// What to do when a new one comes out.
+    public var mode: AnnounceMode
+    public var tone: ToneID
+    public var priority: Int
+    /// Say it out loud when the office expects storm spotters may be needed, even if `mode` is silent.
+    public var speakSpotterActivation: Bool
+
+    public init(enabled: Bool = true, mode: AnnounceMode = .notifyOnly, tone: ToneID = .ping, priority: Int = 2,
+                speakSpotterActivation: Bool = true) {
+        self.enabled = enabled
+        self.mode = mode
+        self.tone = tone
+        self.priority = priority
+        self.speakSpotterActivation = speakSpotterActivation
+    }
+}
+
+/// Scanner (Broadcastify) options. Shared by all profiles.
+public struct ScannerSettings: Codable, Hashable, Sendable {
+    /// Pause web scanner audio (or turn a stream down) while Storm Radio is talking.
+    public var pauseDuringSpeech: Bool
+    /// "Nearby counties" list radius.
+    public var nearbyMiles: Double
+    /// Open Broadcastify in Safari instead of inside the app.
+    public var openInSafari: Bool
+    /// Feeds you saved.
+    public var favorites: [ScannerFeed]
+
+    public init(pauseDuringSpeech: Bool = true, nearbyMiles: Double = 40, openInSafari: Bool = false, favorites: [ScannerFeed] = []) {
+        self.pauseDuringSpeech = pauseDuringSpeech
+        self.nearbyMiles = nearbyMiles
+        self.openInSafari = openInSafari
+        self.favorites = favorites
+    }
+}
+
 public struct VoiceSettings: Codable, Hashable, Sendable {
     /// 0...1, iOS default speaking rate is 0.5.
     public var rate: Double
@@ -731,17 +771,20 @@ public struct Profile: Codable, Hashable, Identifiable, Sendable {
     public var reports: ReportSettings
     public var spc: SPCSettings
     public var afd: AFDSettings
+    public var hwo: HWOSettings
     public var voice: VoiceSettings
     public var interrupts: InterruptSettings
     /// Say a summary of what is active when monitoring starts / the profile changes.
     public var startupSummary: Bool
+    /// Say "Sunset in 30 minutes" this many minutes before sunset (0 = off).
+    public var sunsetReminderMinutes: Int
 
     public init(id: String = UUID().uuidString, name: String, location: LocationSettings = LocationSettings(),
                 alertRules: [String: ProductRule] = ProductCatalog.defaultRules, otherAlertsRule: ProductRule = .disabled,
                 template: MessageTemplate = .standard, phrasing: PhraseOptions = PhraseOptions(), updates: UpdateSettings = UpdateSettings(),
                 path: PathSettings = PathSettings(), reports: ReportSettings = ReportSettings(), spc: SPCSettings = SPCSettings(),
-                afd: AFDSettings = AFDSettings(), voice: VoiceSettings = VoiceSettings(), interrupts: InterruptSettings = InterruptSettings(),
-                startupSummary: Bool = true) {
+                afd: AFDSettings = AFDSettings(), hwo: HWOSettings = HWOSettings(), voice: VoiceSettings = VoiceSettings(),
+                interrupts: InterruptSettings = InterruptSettings(), startupSummary: Bool = true, sunsetReminderMinutes: Int = 0) {
         self.id = id
         self.name = name
         self.location = location
@@ -754,9 +797,11 @@ public struct Profile: Codable, Hashable, Identifiable, Sendable {
         self.reports = reports
         self.spc = spc
         self.afd = afd
+        self.hwo = hwo
         self.voice = voice
         self.interrupts = interrupts
         self.startupSummary = startupSummary
+        self.sunsetReminderMinutes = sunsetReminderMinutes
     }
 
     public func rule(for event: String) -> ProductRule {
@@ -782,10 +827,16 @@ public struct GeneralSettings: Codable, Hashable, Sendable {
     public var keepScreenOn: Bool
     /// Words the voice should say differently (applies to everything it reads).
     public var pronunciations: [Pronunciation]
+    /// Say so when no new alert data has arrived for this many minutes while monitoring (0 = off).
+    public var connectionWarningMinutes: Int
+    public var scanner: ScannerSettings
+    /// Your own links (Links page), with optional {placeholders}.
+    public var links: [ResourceLink]
 
     public init(contactInfo: String = "", mpingAPIKey: String = "", alertPollSeconds: Int = 30, reportPollSeconds: Int = 60,
                 productPollSeconds: Int = 120, afdPollSeconds: Int = 300, limitToNearbyStates: Bool = true, postNotifications: Bool = true,
-                keepAliveAudio: Bool = false, keepScreenOn: Bool = false, pronunciations: [Pronunciation] = []) {
+                keepAliveAudio: Bool = false, keepScreenOn: Bool = false, pronunciations: [Pronunciation] = [],
+                connectionWarningMinutes: Int = 3, scanner: ScannerSettings = ScannerSettings(), links: [ResourceLink] = []) {
         self.contactInfo = contactInfo
         self.mpingAPIKey = mpingAPIKey
         self.alertPollSeconds = alertPollSeconds
@@ -797,6 +848,9 @@ public struct GeneralSettings: Codable, Hashable, Sendable {
         self.keepAliveAudio = keepAliveAudio
         self.keepScreenOn = keepScreenOn
         self.pronunciations = pronunciations
+        self.connectionWarningMinutes = connectionWarningMinutes
+        self.scanner = scanner
+        self.links = links
     }
 }
 

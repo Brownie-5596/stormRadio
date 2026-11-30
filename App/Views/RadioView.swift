@@ -23,6 +23,11 @@ struct RadioView: View {
                     }
                     powerCard
                     if let cur = model.speech.current { nowPlaying(cur) }
+                    if model.scanner.isPlaying {
+                        ScannerNowPlaying()
+                            .padding()
+                            .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+                    }
                     buttons
                     nearbyAlerts
                     sourcesLine
@@ -81,6 +86,9 @@ struct RadioView: View {
             Text(model.locationDescription)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if let sun = sunLine {
+                Label(sun.text, systemImage: sun.icon).font(.caption).foregroundStyle(.orange)
+            }
             if model.isSnoozed, let until = model.snoozedUntil {
                 HStack {
                     Image(systemName: "moon.zzz")
@@ -99,6 +107,23 @@ struct RadioView: View {
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    /// "Sunset 8:21 PM · in 2 h 5 min" (or the next sunrise after dark).
+    private var sunLine: (text: String, icon: String)? {
+        guard let p = model.currentReferencePoint else { return nil }
+        let now = Date()
+        let today = SunTimes.day(now, at: p, timeZone: .current)
+        func clock(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
+        if let rise = today.sunrise, now < rise { return ("Sunrise \(clock(rise))", "sunrise.fill") }
+        if let set = today.sunset, now < set {
+            let m = Int(set.timeIntervalSince(now) / 60)
+            return ("Sunset \(clock(set)) · in \(m >= 60 ? "\(m / 60) h \(m % 60) min" : "\(m) min")", "sunset.fill")
+        }
+        if let rise = SunTimes.day(now.addingTimeInterval(86_400), at: p, timeZone: .current).sunrise {
+            return ("Sunrise \(clock(rise))", "sunrise.fill")
+        }
+        return nil
     }
 
     private func nowPlaying(_ a: Announcement) -> some View {
@@ -134,6 +159,15 @@ struct RadioView: View {
             BigButton(title: "Day 1 outlook", icon: "map", color: .teal) { model.readOutlook(day: 1) }
             BigButton(title: "Day 2 outlook", icon: "map", color: .teal) { model.readOutlook(day: 2) }
             BigButton(title: "Forecast discussion", icon: "text.book.closed", color: .gray) { model.readAFD() }
+            BigButton(title: "Weather outlook", icon: "exclamationmark.bubble", color: .gray) { model.readHWO() }
+            NavigationLink { ScannerView() } label: {
+                BigButtonLabel(title: "Scanners", icon: "antenna.radiowaves.left.and.right", color: .green)
+            }
+            .buttonStyle(.plain)
+            NavigationLink { LinksView() } label: {
+                BigButtonLabel(title: "Links", icon: "link", color: .blue)
+            }
+            .buttonStyle(.plain)
             Menu {
                 Button("15 minutes") { model.snooze(minutes: 15) }
                 Button("30 minutes") { model.snooze(minutes: 30) }

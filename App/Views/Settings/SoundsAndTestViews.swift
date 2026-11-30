@@ -140,7 +140,35 @@ struct TestAlertsView: View {
             ("Storm in your path", { samplePath() }),
             ("Hail report", { sampleReport() }),
             ("Mesoscale discussion", { sampleMD() }),
+            ("Spotters may be needed (outlook)", { sampleSpotter() }),
+            ("No connection warning", { sampleConnection() }),
+            ("Sunset reminder", { sampleSunset() }),
         ]
+    }
+
+    private func sampleSpotter() -> Announcement {
+        let h = model.profile.hwo
+        let text = "Test. New hazardous weather outlook from the National Weather Service in Norman. This afternoon and tonight: Scattered severe thunderstorms are expected along and east of the dryline. Spotter activation is likely this afternoon and evening."
+        return Announcement(date: Date(), category: .afd, title: "Test: spotters may be needed", spokenText: text,
+                            mode: h.mode.speaks ? h.mode : (h.mode.playsTone ? .toneThenSpeak : .speak), tone: h.tone, priority: max(h.priority, 4), notify: false)
+    }
+
+    private func sampleConnection() -> Announcement {
+        var watch = ConnectionWatch()
+        let now = Date()
+        let minutes = max(1, model.settings.general.connectionWarningMinutes)
+        var a = watch.check(lastSuccess: now.addingTimeInterval(-Double(minutes + 1) * 60), startedAt: now.addingTimeInterval(-3600), now: now, minutes: minutes)
+            ?? Announcement(date: now, category: .system, title: "No connection", spokenText: "")
+        a.title = "Test: no connection"
+        a.spokenText = "Test. " + a.spokenText
+        a.notify = false
+        return a
+    }
+
+    private func sampleSunset() -> Announcement {
+        let now = Date()
+        let text = SunTimes.reminderText(sunset: now.addingTimeInterval(30 * 60), now: now, timeZone: .current)
+        return Announcement(date: now, category: .system, title: "Test: sunset reminder", spokenText: "Test. " + text, priority: 3, notify: false)
     }
 
     private func play(_ a: Announcement) {

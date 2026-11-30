@@ -51,6 +51,8 @@ public struct PointInfo: Codable, Hashable, Sendable {
     public var city: String?         // "Norman"
     public var timeZone: String?
     public var officeName: String?
+    /// Nearest NWS radar, e.g. "KTLX".
+    public var radarStation: String?
 
     public var ugcCodes: Set<String> { Set([countyUGC, zoneUGC].compactMap { $0 }) }
 }
@@ -109,6 +111,7 @@ public final class WeatherClient: @unchecked Sendable {
                 var county: String?
                 var forecastZone: String?
                 var timeZone: String?
+                var radarStation: String?
                 var relativeLocation: RL?
             }
             struct RL: Decodable { var properties: RLP? }
@@ -119,7 +122,19 @@ public final class WeatherClient: @unchecked Sendable {
         func last(_ s: String?) -> String? { s.flatMap { $0.split(separator: "/").last.map(String.init) } }
         return PointInfo(point: p, cwa: r.cwa ?? "", countyUGC: last(r.county), zoneUGC: last(r.forecastZone),
                          state: r.relativeLocation?.properties?.state ?? last(r.county).map { String($0.prefix(2)) },
-                         city: r.relativeLocation?.properties?.city, timeZone: r.timeZone, officeName: nil)
+                         city: r.relativeLocation?.properties?.city, timeZone: r.timeZone, officeName: nil,
+                         radarStation: r.radarStation)
+    }
+
+    /// NWS county code ("OKC027") for the county containing a point.
+    public func countyUGC(at p: GeoPoint) async throws -> String? {
+        var comps = URLComponents(string: "https://api.weather.gov/zones")!
+        comps.queryItems = [URLQueryItem(name: "type", value: "county"), URLQueryItem(name: "point", value: String(format: "%.4f,%.4f", p.lat, p.lon))]
+        struct R: Decodable {
+            struct F: Decodable { struct P: Decodable { var id: String? }; var properties: P }
+            var features: [F]?
+        }
+        return try JSONDecoder().decode(R.self, from: try await getNWS(comps.url!)).features?.compactMap { $0.properties.id }.first
     }
 
     /// Outline of an NWS zone or county, from its API URL (as listed in `affectedZones`).

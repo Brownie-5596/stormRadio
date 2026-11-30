@@ -8,7 +8,7 @@ struct ProductsView: View {
     @State private var section: Kind = .mds
 
     enum Kind: String, CaseIterable {
-        case mds = "MDs", watches = "Watches", outlooks = "Outlooks", afd = "AFD", reports = "Reports"
+        case mds = "MDs", watches = "Watches", outlooks = "Outlooks", afd = "NWS", reports = "Reports"
     }
 
     var body: some View {
@@ -116,7 +116,7 @@ struct ProductsView: View {
 
     @ViewBuilder private var afdList: some View {
         let offices = model.afds.keys.sorted()
-        if offices.isEmpty {
+        if offices.isEmpty && model.hwos.isEmpty {
             empty(model.profile.afd.enabled ? "No forecast discussion yet. It needs your location (or a fixed point) to find your NWS office, or add offices in Settings › Forecast discussions."
                                             : "Forecast discussions are turned off for this profile (Settings › Forecast discussions).")
         }
@@ -124,8 +124,23 @@ struct ProductsView: View {
             if let afd = model.afds[o] {
                 NavigationLink { AFDDetailView(afd: afd) } label: {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("NWS \(StormMonitor.officeName(from: afd.rawText) ?? o)").font(.headline)
+                        Text("Forecast discussion · NWS \(StormMonitor.officeName(from: afd.rawText) ?? o)").font(.headline)
                         Text("\(afd.sections.count) sections · issued \(afd.issued.ago)").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        ForEach(model.hwos.keys.sorted(), id: \.self) { o in
+            if let hwo = model.hwos[o] {
+                let seg = hwo.segment(for: model.pointInfo?.ugcCodes ?? [])
+                NavigationLink { HWODetailView(hwo: hwo) } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Hazardous weather outlook · NWS \(StormMonitor.officeName(from: hwo.rawText) ?? o)").font(.headline)
+                        if let first = seg?.dayOne.first { Text(first).font(.subheadline).lineLimit(2) }
+                        HStack(spacing: 6) {
+                            if seg?.spotterActivation == true { Pill(text: "Spotters may be needed", color: .orange) }
+                            Text("issued \(hwo.issued.ago)").font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
@@ -380,6 +395,49 @@ struct AFDDetailView: View {
                         Text(s.name.capitalized).font(.headline)
                     }
                     Divider()
+                }
+            }
+            .padding()
+        }
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct HWODetailView: View {
+    @EnvironmentObject var model: AppModel
+    let hwo: HazardousWeatherOutlook
+
+    var body: some View {
+        let name = StormMonitor.officeName(from: hwo.rawText) ?? hwo.office
+        let seg = hwo.segment(for: model.pointInfo?.ugcCodes ?? [])
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Hazardous Weather Outlook").font(.title3.bold())
+                Text("NWS \(name) · \(hwo.issued.formatted(date: .abbreviated, time: .shortened))").font(.subheadline)
+                HStack {
+                    Button { model.readHWO() } label: { Label("Read it", systemImage: "speaker.wave.2.fill") }
+                        .buttonStyle(.borderedProminent)
+                    if let link = hwo.link { Link(destination: link) { Label("NWS page", systemImage: "safari") }.buttonStyle(.bordered) }
+                }
+                if let seg {
+                    if let area = seg.forArea { Text(area).font(.footnote).foregroundStyle(.secondary) }
+                    if let sp = seg.spotter {
+                        Label(sp, systemImage: seg.spotterActivation ? "person.wave.2.fill" : "person.wave.2")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(seg.spotterActivation ? .orange : .secondary)
+                    }
+                    GroupBox("Day one\(seg.dayOnePeriod.map { " · \($0)" } ?? "")") {
+                        ReadableText(seg.dayOne.joined(separator: "\n\n"), sourceID: "hwo-\(hwo.id)-1", title: "\(name) outlook day one", speech: model.speech)
+                    }
+                    if !seg.later.isEmpty {
+                        GroupBox("Days two through seven\(seg.laterPeriod.map { " · \($0)" } ?? "")") {
+                            ReadableText(seg.later.joined(separator: "\n\n"), sourceID: "hwo-\(hwo.id)-2", title: "\(name) outlook days two to seven", speech: model.speech)
+                        }
+                    }
+                }
+                DisclosureGroup("Full text") {
+                    Text(hwo.rawText).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .padding()

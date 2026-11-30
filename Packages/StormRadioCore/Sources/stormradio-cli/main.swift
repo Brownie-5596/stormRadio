@@ -154,6 +154,24 @@ case "iem":
         printAnnouncements(out)
     }
 
+case "hwo":
+    // Read a hazardous weather outlook the way the radio would:  hwo --office TSA [--zone OKZ060]  or  hwo --file HWOTSA.txt
+    let office = (option("--office") ?? "TSA").uppercased()
+    let zones = Set((option("--zone") ?? "").split(separator: ",").map(String.init))
+    let text: String
+    if let file = option("--file") {
+        text = (try? String(contentsOfFile: file, encoding: .utf8)) ?? ""
+    } else {
+        let client = WeatherClient()
+        guard let ref = try await client.products(type: "HWO", location: office).first else { print("\(office) has no recent text HWO."); exit(0) }
+        text = try await client.productText(id: ref.id)
+    }
+    let hwo = HazardousWeatherOutlook.parse(text, office: office, id: "cli", issued: Date())
+    let name = StormMonitor.officeName(from: text) ?? office
+    print("\(hwo.segments.count) part(s); spotter activation: \(hwo.segment(for: zones)?.spotterActivation ?? false)\n")
+    print("ON ISSUE:  \(hwo.summary(for: zones, officeName: name))\n")
+    print("READ:      \(hwo.spoken(for: zones, officeName: name))")
+
 default:
     print("""
     stormradio-cli commands:
@@ -163,5 +181,6 @@ default:
       replay <snap1.json> <snap2.json> ...      feed saved snapshots in order
       iem --pils TORTSA,SVSTSA --start ISO --end ISO --lat .. --lon .. [--tz America/Chicago]
                                                 replay a past event from the IEM text archive
+      hwo --office TSA [--zone OKZ060] [--file f.txt]   read a hazardous weather outlook
     """)
 }

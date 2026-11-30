@@ -3,7 +3,7 @@ import StormRadioCore
 
 @main
 struct StormRadioApp: App {
-    @StateObject private var model = AppModel()
+    @StateObject private var model = AppModel.shared
 
     var body: some Scene {
         WindowGroup {
@@ -34,6 +34,10 @@ struct ContentView: View {
             SettingsView()
                 .tabItem { Label("Settings", systemImage: "slider.horizontal.3") }
                 .tag(AppModel.Tab.settings)
+        }
+        .sheet(isPresented: Binding(get: { model.scanner.browserPresented }, set: { model.scanner.browserPresented = $0 }),
+               onDismiss: { model.scanner.browserClosed() }) {
+            ScannerBrowserView().environmentObject(model)
         }
     }
 }

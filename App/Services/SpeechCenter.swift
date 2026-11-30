@@ -29,6 +29,25 @@ final class SpeechCenter: NSObject, ObservableObject {
     /// Words to say differently (Settings › Voice › Pronunciations).
     var pronunciations: [Pronunciation] = []
 
+    /// Set while scanner audio plays inside the app: the audio session then stays active and is never
+    /// reconfigured (doing so would stop the scanner).
+    var holdSession = false {
+        didSet {
+            guard holdSession != oldValue else { return }
+            if holdSession { holdActiveSession() } else if current == nil && queue.isEmpty { updateIdleAudio() }
+        }
+    }
+
+    /// Called with true when the radio starts talking and false once it's done (the scanner pauses meanwhile).
+    var onActivityChanged: ((Bool) -> Void)?
+    private var reportedActivity = false
+
+    private func setActivity(_ on: Bool) {
+        guard on != reportedActivity else { return }
+        reportedActivity = on
+        onActivityChanged?(on)
+    }
+
     private let synth = AVSpeechSynthesizer()
     private let tones = TonePlayer()
     /// The current announcement is spoken one sentence per utterance; these are their start offsets in the rewritten text.
@@ -184,6 +203,7 @@ final class SpeechCenter: NSObject, ObservableObject {
         let a = queue.removeFirst()
         current = a
         deactivateTask?.cancel()
+        setActivity(true)
         activateSession(duck: true)
         if a.mode.playsTone && a.tone != .none {
             let id = a.id
@@ -281,7 +301,21 @@ final class SpeechCenter: NSObject, ObservableObject {
 
     // MARK: Audio session
 
+    private func holdActiveSession() {
+        let s = AVAudioSession.sharedInstance()
+        if s.category != .playback || !s.categoryOptions.contains(.mixWithOthers) {
+            try? s.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        }
+        try? s.setActive(true)
+        sessionDucking = false
+    }
+
     private func activateSession(duck: Bool) {
+        if holdSession {
+            holdActiveSession()
+            tones.restartIfNeeded()
+            return
+        }
         let s = AVAudioSession.sharedInstance()
         var opts: AVAudioSession.CategoryOptions = []
         if duck {
@@ -316,12 +350,17 @@ final class SpeechCenter: NSObject, ObservableObject {
         deactivateTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 800_000_000)
             guard let self, !Task.isCancelled, self.current == nil, self.queue.isEmpty else { return }
+            self.setActivity(false)
             self.updateIdleAudio()
         }
     }
 
     func updateIdleAudio() {
         guard current == nil else { return }
+        if holdSession {
+            holdActiveSession()
+            return
+        }
         let s = AVAudioSession.sharedInstance()
         tones.pauseEngine()
         try? s.setActive(false, options: .notifyOthersOnDeactivation)
@@ -341,7 +380,7 @@ final class SpeechCenter: NSObject, ObservableObject {
         Task { @MainActor in
             if type == .ended {
                 self.tones.restartIfNeeded()
-                if self.keepAlive { self.updateIdleAudio() }
+                if self.keepAlive || self.holdSession { self.updateIdleAudio() }
                 if self.current == nil { self.playNext() }
             }
         }

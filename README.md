@@ -34,6 +34,24 @@ something **changes**.
 - New tornado / severe thunderstorm watches nationwide, including PDS watches, with primary threats.
 - Day 1–3 convective outlooks with the highest risk and the risk at your location.
 - Area Forecast Discussions from your office (and others you add), with chosen sections read aloud.
+- Hazardous Weather Outlook from your office: today's hazards, the week ahead and the **spotter activation** statement.
+  New outlooks go to the feed quietly, but *"Spotter activation is likely this evening"* is spoken. (Not every office issues a text outlook.)
+
+**Scanners (police, fire, Skywarn)**
+- Radio tab › **Scanners**: Broadcastify feeds for the counties under warnings near you, your county, every county within
+  40 miles (you choose), or any county you search for. Long-press a county for police & fire only, ham radio / Skywarn, or the whole state.
+- Also from a warning's page (*Listen to scanners* for each county in it) and the Map (tap anywhere for that county's scanners).
+- Feeds play in Broadcastify's own player inside the app (a short ad plays first). It **keeps playing in the background** and with
+  the screen locked, and **pauses while Storm Radio talks** so you never miss an alert. A "Scanner" bar on the Radio tab shows what's playing.
+- Save favorite feeds with ☆; add direct stream links (.mp3/.m3u/.pls, e.g. Broadcastify Premium or a club's stream) which play in the
+  app and are turned down while it talks. Prefer Safari? Settings › Scanners › Open Broadcastify in Safari.
+- Shows how many feeds each county has once Storm Radio has learned that state's list (the first time you open a county there).
+
+**Links**
+- Radio tab › **Links**: one tap to your NWS office, the point forecast, your nearest radar, the HWO / storm report / damage survey text,
+  SPC outlooks, MDs, watches, storm reports and mesoanalysis, College of DuPage, Pivotal Weather, IEM, SpotterNetwork and more.
+- Add your own (TV station stream, county EM page, chat…) with placeholders like `{lat}`, `{lon}`, `{office}`, `{radar}`, `{county}`.
+- Each warning page also links to its IEM page (polygon, text, storm reports and every update).
 
 **Storm reports**
 - NWS Local Storm Reports, SpotterNetwork, and mPING (needs a free token).
@@ -53,6 +71,12 @@ something **changes**.
 - Feed tab: a notification center with everything announced (even silent ones), full text, links to the event page, speak again, share.
 - Map tab: warning polygons, storm reports, MDs and your monitoring area.
 - Works in the background, with the screen locked and through CarPlay or Bluetooth audio, ducking your music like a navigation app.
+- **No-signal warning**: if alerts can't be downloaded for 3 minutes (you choose), it says so, and again when the connection is back,
+  so silence is never mistaken for "all clear".
+- **Sunset**: the Radio tab shows sunset time and time left; a profile can also say *"Sunset in 30 minutes, at 8:21 PM."*
+- **Siri / Shortcuts, hands-free**: "Repeat the last alert in Storm Radio", "What's near me in Storm Radio", "Stop talking in Storm Radio",
+  "Start / Turn off Storm Radio", "Read the outlook in Storm Radio", "Stop the scanner in Storm Radio". They're also in the Shortcuts app
+  (put one on the Action Button or the Lock Screen).
 
 **Profiles & settings**
 - Profiles (Chase, Home, Quiet, Overnight + your own). Switch from the Radio tab.
@@ -131,7 +155,9 @@ Alert downloads are limited to your state + neighbors by default to save cellula
 - Hasn't been tested on a real device yet. Please report anything odd (what you heard vs. what you expected).
 - CarPlay: speech plays through CarPlay audio, but a CarPlay *screen* needs an Apple entitlement that sideloaded apps can't get.
 - iOS can't play "critical alert" sounds through silent mode without an Apple entitlement; keep the ringer/volume up.
-- Ideas: storm-track based (radar) ETAs, quiet hours, spoken county names for zone alerts, Siri/Shortcuts buttons, an iOS widget, Live Activities.
+- Scanner audio comes from Broadcastify's website (their player and ads). Their direct stream links need Broadcastify Premium;
+  if you have it, paste a feed's direct link under Scanners › + to play it without the web page.
+- Ideas: storm-track based (radar) ETAs, quiet hours, an iOS widget, Live Activities, directions relative to where you're driving ("ahead and to your left").
 
 ## For developers
 
@@ -155,6 +181,9 @@ swift run stormradio-cli defaults                             # print default se
 # Replay a past event from the IEM text archive (hear what the radio would have said):
 swift run stormradio-cli iem --pils TORTSA,SVSTSA --start 2024-05-07T01:30:00Z --end 2024-05-07T03:30:00Z \
     --lat 36.7473 --lon -95.9808 --tz America/Chicago --quiet
+swift run stormradio-cli hwo --office TSA --zone OKZ060          # read a hazardous weather outlook
 ```
+
+The county list (`CountyData.swift`) is generated from the Census gazetteer with `tools/make_county_table.py`.
 
 On a Mac: `brew install xcodegen && xcodegen generate && open StormRadio.xcodeproj`.

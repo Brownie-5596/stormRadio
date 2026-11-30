@@ -127,6 +127,12 @@ struct AnnouncementDetailView: View {
                 GroupBox("What was said") {
                     Text(a.spokenText).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
                 }
+                if let key = a.eventKey, let info = model.activeAlerts.first(where: { $0.id == key }) {
+                    NavigationLink { AlertDetailView(info: info) } label: {
+                        Label("This alert now", systemImage: "exclamationmark.triangle")
+                    }
+                    AlertScannerButtons(alert: info.alert)
+                }
                 if !a.detailText.isEmpty && a.detailText != a.spokenText {
                     GroupBox("Full text") {
                         ReadableText(a.detailText, sourceID: "feed-\(a.id)", title: a.title, speech: model.speech)
@@ -162,7 +168,11 @@ struct AlertDetailView: View {
                     if let link = info.alert.webLink {
                         Link(destination: link) { Label("Event page", systemImage: "safari") }.buttonStyle(.bordered)
                     }
+                    if let iem = ResourceLinks.iemEventPage(info.alert) {
+                        Link(destination: iem) { Label("IEM", systemImage: "map") }.buttonStyle(.bordered)
+                    }
                 }
+                AlertScannerButtons(alert: info.alert)
                 detailGrid
                 if let h = info.alert.nwsHeadline { GroupBox("Headline") { Text(h).frame(maxWidth: .infinity, alignment: .leading) } }
                 GroupBox("Full text") {

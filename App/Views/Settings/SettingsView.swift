@@ -37,7 +37,9 @@ struct SettingsView: View {
                             if model.updates.updateAvailable { Spacer(); Pill(text: "New", color: .green) }
                         }
                     }
-                    NavigationLink { DataSettingsView() } label: { Label("Data sources & polling", systemImage: "antenna.radiowaves.left.and.right") }
+                    NavigationLink { ScannerSettingsView() } label: { Label("Scanners", systemImage: "antenna.radiowaves.left.and.right") }
+                    NavigationLink { CustomLinksView() } label: { Label("My links", systemImage: "link") }
+                    NavigationLink { DataSettingsView() } label: { Label("Data sources & polling", systemImage: "arrow.triangle.2.circlepath.circle") }
                     NavigationLink { ImportExportView() } label: { Label("Import / export settings", systemImage: "square.and.arrow.up.on.square") }
                     NavigationLink { SourceStatusView() } label: { Label("Source status", systemImage: "checkmark.seal") }
                     NavigationLink { AboutView() } label: { Label("Help & about", systemImage: "questionmark.circle") }
@@ -61,10 +63,11 @@ struct ProfileSettingsLinks: View {
         NavigationLink { PathSettingsView(path: $profile.path) } label: { Label("Storm path alerts", systemImage: "arrow.right.to.line.compact") }
         NavigationLink { ReportsSettingsView(reports: $profile.reports) } label: { Label("Storm reports", systemImage: "person.wave.2") }
         NavigationLink { SPCSettingsView(spc: $profile.spc) } label: { Label("SPC: MDs, watches, outlooks", systemImage: "doc.text.magnifyingglass") }
-        NavigationLink { AFDSettingsView(afd: $profile.afd) } label: { Label("Forecast discussions (AFD)", systemImage: "text.book.closed") }
+        NavigationLink { AFDSettingsView(afd: $profile.afd, hwo: $profile.hwo) } label: { Label("Forecast discussions & outlook", systemImage: "text.book.closed") }
         NavigationLink { VoiceSettingsView(voice: $profile.voice) } label: { Label("Voice & sounds", systemImage: "speaker.wave.2") }
         NavigationLink { InterruptSettingsView(interrupts: $profile.interrupts) } label: { Label("Priorities & interruptions", systemImage: "exclamationmark.bubble") }
         Toggle("Summary when monitoring starts", isOn: $profile.startupSummary)
+        IntStepper(title: "Sunset reminder (0 = off)", value: $profile.sunsetReminderMinutes, range: 0...120, step: 15, unit: " min before")
     }
 }
 
@@ -338,10 +341,11 @@ struct DataSettingsView: View {
                 Toggle("Post iOS notifications", isOn: $model.settings.general.postNotifications)
                 Toggle("Keep app alive with silent audio", isOn: $model.settings.general.keepAliveAudio)
                 Toggle("Keep screen on while monitoring", isOn: $model.settings.general.keepScreenOn)
+                IntStepper(title: "Warn if no data for (0 = off)", value: $model.settings.general.connectionWarningMinutes, range: 0...30, unit: " min")
             } header: {
                 Text("Background")
             } footer: {
-                Text("While monitoring, location updates keep Storm Radio running in the background. If iOS still suspends it (e.g. with a fixed location), turn on silent audio.")
+                Text("While monitoring, location updates keep Storm Radio running in the background. If iOS still suspends it (e.g. with a fixed location), turn on silent audio. The no-data warning tells you when lost signal means you could miss a warning.")
             }
             Section("Location permission") {
                 LabeledContent("Status", value: model.location.authorizationText)

@@ -104,6 +104,7 @@ public extension Profile {
         p.spc.mdMode = .tone
         p.spc.outlookEnabled = false
         p.afd.enabled = false
+        p.hwo.speakSpotterActivation = false
         p.path.minimumRisk = 4
         return p
     }
@@ -127,6 +128,8 @@ public extension Profile {
         p.spc.watchEnabled = false
         p.spc.outlookEnabled = false
         p.afd.enabled = false
+        p.hwo.mode = .off
+        p.hwo.speakSpotterActivation = false
         p.path.minimumRisk = 4
         p.startupSummary = false
         return p

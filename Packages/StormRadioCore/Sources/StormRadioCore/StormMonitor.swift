@@ -40,6 +40,8 @@ public actor StormMonitor {
     public private(set) var watches: [SPCWatch] = []
     public private(set) var outlooks: [Int: OutlookSummary] = [:]
     public private(set) var afds: [String: AreaForecastDiscussion] = [:]
+    /// Hazardous weather outlooks by office.
+    public private(set) var hwos: [String: HazardousWeatherOutlook] = [:]
     public private(set) var status: [String: SourceStatus] = [:]
     /// Zone/county outlines keyed by API URL. The app can persist this between launches.
     public private(set) var zoneCache: [String: GeoShape] = [:]
@@ -52,6 +54,7 @@ public actor StormMonitor {
     var initializedFeeds: Set<String> = []
     var needsStartupSummary = true
     var pointInfoTask: Date?
+    var sunsetReminded: Date?
 
     public init(settings: AppSettings, client: WeatherClient = WeatherClient()) {
         self.settings = settings
@@ -785,15 +788,23 @@ public actor StormMonitor {
     public static func officeName(from text: String) -> String? {
         for line in text.split(separator: "\n").prefix(12) where line.hasPrefix("National Weather Service ") {
             var name = line.dropFirst("National Weather Service ".count).trimmingCharacters(in: .whitespaces)
-            if name.count > 3, name.dropLast(2).hasSuffix(" ") { name = String(name.dropLast(3)) }
+            // Drop trailing state codes: "Tulsa OK" -> "Tulsa", "Quad Cities IA IL" -> "Quad Cities".
+            while name.count > 3, name.dropLast(2).hasSuffix(" "), name.suffix(2).allSatisfy(\.isUppercase) { name = String(name.dropLast(3)) }
             return name
         }
         return nil
     }
 
+    /// Downloads new area forecast discussions and hazardous weather outlooks from the offices you follow.
     public func pollAFD(now: Date = Date()) async -> [Announcement] {
+        var out: [Announcement] = []
+        if profile.afd.enabled { out += await pollDiscussions(now: now) }
+        if profile.hwo.enabled { out += await pollHWO(now: now) }
+        return out
+    }
+
+    func pollDiscussions(now: Date) async -> [Announcement] {
         let s = profile.afd
-        guard s.enabled else { return [] }
         await refreshPointInfoIfNeeded()
         var out: [Announcement] = []
         for office in afdOffices {
@@ -821,6 +832,89 @@ public actor StormMonitor {
             } catch { markError("Forecast discussions", error) }
         }
         return out
+    }
+
+    // MARK: Hazardous weather outlook
+
+    /// Your office first, then the other offices you follow for AFDs.
+    var hwoOffices: [String] {
+        var out: [String] = []
+        if let cwa = pointInfo?.cwa, !cwa.isEmpty { out.append(cwa) }
+        for o in profile.afd.extraOffices.map({ $0.uppercased().trimmingCharacters(in: .whitespaces) }) where !o.isEmpty && !out.contains(o) { out.append(o) }
+        return out
+    }
+
+    func pollHWO(now: Date) async -> [Announcement] {
+        await refreshPointInfoIfNeeded()
+        var out: [Announcement] = []
+        for office in hwoOffices {
+            let feed = "HWO-\(office)"
+            do {
+                // Not every office issues a text outlook; an empty list is fine.
+                guard let newest = try await client.products(type: "HWO", location: office).first else {
+                    initializedFeeds.insert(feed)
+                    continue
+                }
+                if hwos[office]?.id != newest.id {
+                    let text = try await client.productText(id: newest.id)
+                    let hwo = HazardousWeatherOutlook.parse(text, office: office, id: newest.id, issued: newest.issued)
+                    hwos[office] = hwo
+                    if initializedFeeds.contains(feed), now.timeIntervalSince(newest.issued) < 3600, let a = hwoIssued(hwo, now: now) {
+                        out.append(a)
+                    }
+                }
+                initializedFeeds.insert(feed)
+                markOK("Hazardous weather outlooks", count: hwos.count)
+            } catch { markError("Hazardous weather outlooks", error) }
+        }
+        return out
+    }
+
+    /// What to say when a new outlook comes out. Spotter activation is spoken even when routine outlooks are silent.
+    func hwoIssued(_ hwo: HazardousWeatherOutlook, now: Date) -> Announcement? {
+        let s = profile.hwo
+        let codes = pointInfo?.ugcCodes ?? []
+        let spotter = hwo.segment(for: codes)?.spotterActivation ?? false
+        var mode = s.mode
+        if spotter && s.speakSpotterActivation && !mode.speaks { mode = mode.playsTone ? .toneThenSpeak : .speak }
+        guard mode != .off else { return nil }
+        let name = Self.officeName(from: hwo.rawText) ?? hwo.office
+        return Announcement(date: now, category: .afd, title: spotter ? "Spotters may be needed · NWS \(name)" : "Hazardous weather outlook · NWS \(name)",
+                            spokenText: hwo.summary(for: codes, officeName: name), detailText: hwo.rawText, mode: mode, tone: s.tone,
+                            priority: spotter ? max(s.priority, 4) : s.priority, notify: settings.general.postNotifications,
+                            link: hwo.link, kind: "HWO")
+    }
+
+    /// For the "Weather outlook" button.
+    public func hwoAnnouncement(now: Date = Date()) -> Announcement {
+        guard let o = hwoOffices.first(where: { hwos[$0] != nil }), let hwo = hwos[o] else {
+            let msg: String
+            if !profile.hwo.enabled { msg = "Hazardous weather outlooks are turned off for this profile." }
+            else if pointInfo == nil { msg = "No hazardous weather outlook yet. Storm Radio needs your location to find your N W S office." }
+            else { msg = "Your N W S office hasn't issued a hazardous weather outlook recently. Not every office issues one." }
+            return Announcement(date: now, category: .summary, title: "Hazardous weather outlook", spokenText: msg, priority: 2, notify: false)
+        }
+        let name = Self.officeName(from: hwo.rawText) ?? o
+        return Announcement(date: now, category: .summary, title: "Hazardous weather outlook · \(name)",
+                            spokenText: hwo.spoken(for: pointInfo?.ugcCodes ?? [], officeName: name), detailText: hwo.rawText,
+                            priority: 2, notify: false, link: hwo.link, kind: "HWO")
+    }
+
+    // MARK: Sunset
+
+    /// "Sunset in 30 minutes, at 8:21 PM." once per day, when the profile asks for it.
+    public func sunsetReminder(now: Date = Date()) -> Announcement? {
+        let mins = profile.sunsetReminderMinutes
+        guard mins > 0, let ref = referencePoint else { return nil }
+        let tz = pointInfo?.timeZone.flatMap(TimeZone.init(identifier:)) ?? timeZone
+        guard let sunset = SunTimes.nextSunset(after: now, at: ref, timeZone: tz) else { return nil }
+        let left = sunset.timeIntervalSince(now)
+        guard left <= Double(mins) * 60, left > 60 else { return nil }
+        if let r = sunsetReminded, abs(r.timeIntervalSince(sunset)) < 6 * 3600 { return nil }
+        sunsetReminded = sunset
+        let text = SunTimes.reminderText(sunset: sunset, now: now, timeZone: tz)
+        return Announcement(date: now, category: .system, title: "Sunset reminder", spokenText: text, detailText: text,
+                            mode: .speak, priority: 3, notify: false, kind: "sunset")
     }
 
     public func afdAnnouncement(now: Date = Date()) -> Announcement {

@@ -123,6 +123,8 @@ const LABELS = {
   outlookEnabled: "Announce outlooks", outlookDays: "Outlook days (e.g. 1, 2, 3)", outlookMinimumRisk: "Only if max risk at least", outlookMode: "Outlook announce", outlookTone: "Outlook sound", outlookPriority: "Outlook priority", outlookSayMyRisk: "Say risk at my location", outlookReadSummary: "Read outlook summary",
   // afd
   includeLocalOffice: "My local NWS office", extraOffices: "Other offices (e.g. OUN, ICT)", readSectionsOnIssue: "Sections read when issued", readSectionsOnDemand: "Sections read with the AFD button",
+  // hazardous weather outlook
+  speakSpotterActivation: "Speak it when spotters may be needed", sunsetReminderMinutes: "Sunset reminder (min before, 0 = off)",
   // voice
   rate: "Speed (0.3 – 0.65)", pitch: "Pitch (0.6 – 1.6)", volume: "Voice volume (0–1)", toneVolume: "Tone volume (0–1)", voiceIdentifier: "Voice identifier (blank = default)", duckOtherAudio: "Lower music while speaking", interruptSpokenAudio: "Pause podcasts / navigation", gapSeconds: "Pause between messages (s)", customSoundMaxSeconds: "Cut custom sounds off after (s)",
   sentencePauseSeconds: "Pause between sentences (s)", slowFirstSentence: "First sentence a little slower", secondaryVoiceIdentifier: "Second voice for reports & products (identifier, blank = same)",
@@ -132,12 +134,15 @@ const LABELS = {
   minimumPriority: "Minimum priority to interrupt", minimumGap: "Must be higher by", resumeInterrupted: "Re-read interrupted message", pdsBoost: "PDS priority boost", emergencyAlwaysTop: "Emergencies always priority 10", destructiveBoost: "Destructive boost", considerableBoost: "Considerable boost", observedTornadoBoost: "Observed tornado boost",
   // general
   contactInfo: "Contact for NWS (email or website)", mpingAPIKey: "mPING API token", alertPollSeconds: "Check NWS alerts every (s)", reportPollSeconds: "Check storm reports every (s)", productPollSeconds: "Check SPC products every (s)", afdPollSeconds: "Check AFDs every (s)", limitToNearbyStates: "Only download my state + neighbors", postNotifications: "Post iOS notifications", keepAliveAudio: "Keep alive with silent audio", keepScreenOn: "Keep screen on while monitoring",
+  connectionWarningMinutes: "Warn if no alert data for (min, 0 = off)",
+  // scanners
+  pauseDuringSpeech: "Pause scanner while Storm Radio talks", nearbyMiles: "Nearby counties within (mi)", openInSafari: "Open Broadcastify in Safari",
 };
 const SECTIONS = [
   ["location", "Location & area"], ["alertRules", "Warnings & watches"], ["otherAlertsRule", "Other alert types (not listed)"],
   ["template", "Message builder"], ["phrasing", "Wording"], ["updates", "Updates, cancels & entering warnings"],
   ["path", "Storm path alerts"], ["reports", "Storm reports"], ["spc", "SPC: MDs, watches, outlooks"],
-  ["afd", "Forecast discussions"], ["voice", "Voice & sounds"], ["interrupts", "Priorities & interruptions"],
+  ["afd", "Forecast discussions"], ["hwo", "Hazardous weather outlook"], ["voice", "Voice & sounds"], ["interrupts", "Priorities & interruptions"],
 ];
 const BLOCK_LABELS = {
   tags: "Tags (PDS, Emergency, Considerable, Destructive)", event: "Warning type", office: "Issuing NWS office", issuedAgo: "Issued X minutes ago",
@@ -261,7 +266,8 @@ function profileEditor(p) {
       if (settings.activeProfileID === p.id) settings.activeProfileID = settings.profiles[0].id;
       currentTab = settings.profiles[0].id; render();
     } }, "Delete profile") : null,
-    el("label", {}, input(p.startupSummary, "startupSummary", (v) => { p.startupSummary = v; }), " Summary when monitoring starts"));
+    el("label", {}, input(p.startupSummary, "startupSummary", (v) => { p.startupSummary = v; }), " Summary when monitoring starts"),
+    el("label", {}, "Sunset reminder ", input(p.sunsetReminderMinutes ?? 0, "sunsetReminderMinutes", (v) => { p.sunsetReminderMinutes = v; }), " min before (0 = off)"));
   out.push(head);
 
   for (const [key, title] of SECTIONS) {
@@ -328,7 +334,38 @@ function render() {
   if (currentTab === "general") {
     const g = settings.general;
     if (!Array.isArray(g.pronunciations)) g.pronunciations = [];
-    main.append(section("Data sources, polling & background", ...objectRows(g, ["pronunciations"])));
+    main.append(section("Data sources, polling & background", ...objectRows(g, ["pronunciations", "links"])));
+    // Scanners: options + saved feeds.
+    g.scanner = Object.assign(structuredClone(DEFAULTS.general.scanner), g.scanner || {});
+    if (!Array.isArray(g.scanner.favorites)) g.scanner.favorites = [];
+    const feeds = el("table");
+    feeds.append(el("tr", {}, el("th", {}, "Name"), el("th", {}, "Link (Broadcastify feed page or audio stream)"), el("th")));
+    g.scanner.favorites.forEach((f, i) => {
+      feeds.append(el("tr", {},
+        el("td", {}, el("input", { type: "text", value: f.name, onchange: (e) => { f.name = e.target.value; } })),
+        el("td", {}, el("input", { type: "text", value: f.url, onchange: (e) => { f.url = e.target.value.trim(); } })),
+        el("td", {}, el("button", { class: "danger", onclick: () => { g.scanner.favorites.splice(i, 1); render(); } }, "✕"))));
+    });
+    main.append(section("Scanners",
+      ...objectRows(g.scanner, ["favorites"]),
+      el("h4", {}, "Saved feeds"),
+      el("div", { class: "table-wrap" }, feeds),
+      el("button", { onclick: () => { g.scanner.favorites.push({ id: crypto.randomUUID(), name: "", url: "https://www.broadcastify.com/listen/feed/" }); render(); } }, "Add feed")));
+    // Your own links.
+    if (!Array.isArray(g.links)) g.links = [];
+    const links = el("table");
+    links.append(el("tr", {}, el("th", {}, "Title"), el("th", {}, "Link"), el("th", {}, "Heading"), el("th")));
+    g.links.forEach((l, i) => {
+      links.append(el("tr", {},
+        el("td", {}, el("input", { type: "text", value: l.title, onchange: (e) => { l.title = e.target.value; } })),
+        el("td", {}, el("input", { type: "text", value: l.url, onchange: (e) => { l.url = e.target.value.trim(); } })),
+        el("td", {}, el("input", { type: "text", value: l.group, onchange: (e) => { l.group = e.target.value || "My links"; } })),
+        el("td", {}, el("button", { class: "danger", onclick: () => { g.links.splice(i, 1); render(); } }, "✕"))));
+    });
+    main.append(section("My links",
+      el("p", { class: "hint" }, "Shown on the Links page. Placeholders filled in from where you are: {lat} {lon} {office} {office_lower} {radar} {radar3} {state} {state_lower} {state_fips} {county} {fips}."),
+      el("div", { class: "table-wrap" }, links),
+      el("button", { onclick: () => { g.links.push({ id: crypto.randomUUID(), title: "", url: "https://", group: "My links" }); render(); } }, "Add link")));
     const table = el("table");
     table.append(el("tr", {}, el("th", {}, "Written as"), el("th", {}, "Say as"), el("th", {}, "Match case"), el("th")));
     g.pronunciations.forEach((p, i) => {
