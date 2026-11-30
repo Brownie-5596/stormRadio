@@ -17,6 +17,9 @@ final class ScannerTalkTests: XCTestCase {
         XCTAssertNil(ScannerMetadata.clean(" - "))
         XCTAssertNil(ScannerMetadata.clean(""))
         XCTAssertNil(ScannerMetadata.clean("Norman Police / Fire", feedName: "Norman Police/Fire"), "just the feed's own name")
+        XCTAssertNil(ScannerMetadata.clean("Norman PD - Scanning...", feedName: "Norman PD"))
+        XCTAssertEqual(ScannerMetadata.clean("Norman PD - OPD Dispatch", feedName: "Norman PD")?.text, "OPD Dispatch")
+        XCTAssertEqual(ScannerMetadata.clean("Scanning... | Cleveland Co SO")?.text, "Cleveland Co SO")
     }
 
     func testTransmissionsWithLateTags() {

@@ -45,6 +45,9 @@ public enum ScannerMetadata {
             let parts = s.components(separatedBy: sep)
             guard parts.count == 2 else { continue }
             let a = trimmed(parts[0]), b = trimmed(parts[1])
+            // "Norman PD - Scanning..." / "Norman PD - OPD Dispatch" on the Norman PD feed: keep only the useful half.
+            if b.isEmpty || isPlaceholder(b) || normalized(b) == normalized(feedName) { return clean(a, feedName: feedName) }
+            if a.isEmpty || isPlaceholder(a) || normalized(a) == normalized(feedName) { return clean(b, feedName: feedName) }
             if let id = radioID(a), !b.isEmpty, radioID(b) == nil, !isPlaceholder(b) { return TalkLabel(talkgroup: b, radio: id) }
             if let id = radioID(b), !a.isEmpty, radioID(a) == nil, !isPlaceholder(a) { return TalkLabel(talkgroup: a, radio: id) }
         }
