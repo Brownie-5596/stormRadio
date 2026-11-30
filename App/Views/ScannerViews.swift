@@ -91,7 +91,7 @@ struct ScannerView: View {
                 ForEach(favs) { f in
                     Button { model.scanner.play(f) } label: {
                         HStack {
-                            Image(systemName: f.isDirectStream ? "play.circle.fill" : "star.fill").foregroundStyle(f.isDirectStream ? .green : .yellow)
+                            Image(systemName: f.isDirectStream ? "play.circle.fill" : "star.fill").foregroundStyle(f.isDirectStream ? Color.green : Color.yellow)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(f.name).foregroundStyle(.primary)
                                 Text(f.isDirectStream ? "Audio stream" : (URL(string: f.url)?.host ?? f.url)).font(.caption).foregroundStyle(.secondary)

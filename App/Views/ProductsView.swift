@@ -424,7 +424,7 @@ struct HWODetailView: View {
                     if let sp = seg.spotter {
                         Label(sp, systemImage: seg.spotterActivation ? "person.wave.2.fill" : "person.wave.2")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(seg.spotterActivation ? .orange : .secondary)
+                            .foregroundStyle(seg.spotterActivation ? Color.orange : Color.secondary)
                     }
                     GroupBox("Day one\(seg.dayOnePeriod.map { " · \($0)" } ?? "")") {
                         ReadableText(seg.dayOne.joined(separator: "\n\n"), sourceID: "hwo-\(hwo.id)-1", title: "\(name) outlook day one", speech: model.speech)
