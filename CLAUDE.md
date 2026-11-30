@@ -87,3 +87,5 @@ AFDs and storm reports aloud, filtered by a per-profile configuration. See READM
 - NWS `/alerts/active` includes CAN/EXP messages briefly; events missing for 2 polls are treated as ended/expired.
 - Keep spoken text TTS-friendly (spell "N W S", avoid URLs; use `Spoken.normalizeForSpeech`).
 - No paid-account entitlements (CarPlay, critical alerts, push) — sideloaded with a free Apple ID.
+- `MTAudioProcessingTapCreate` hands back `Unmanaged<MTAudioProcessingTap>?` in the CI SDK (Xcode 16.4): `takeRetainedValue()`.
+- Pushes that only touch `**.md`, `docs/**` or `tools/**` don't run the iOS build (paths-ignore).
