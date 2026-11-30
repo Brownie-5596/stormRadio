@@ -56,9 +56,10 @@ enum MeterTap {
             prepare: nil,
             unprepare: nil,
             process: meterTapProcess)
-        var tap: MTAudioProcessingTap?
-        let status = MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PreEffects, &tap)
-        guard status == noErr, let tap else {
+        // The SDK hands the new tap back as an Unmanaged reference (create rule: we own it).
+        var created: Unmanaged<MTAudioProcessingTap>?
+        let status = MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PreEffects, &created)
+        guard status == noErr, let tap = created?.takeRetainedValue() else {
             Unmanaged.passUnretained(meter).release()
             return nil
         }

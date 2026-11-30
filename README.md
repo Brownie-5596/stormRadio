@@ -122,7 +122,8 @@ something **changes**.
   so silence is never mistaken for "all clear".
 - **Sunset**: the Radio tab shows sunset time and time left; a profile can also say *"Sunset in 30 minutes, at 8:21 PM."*
 - **Siri / Shortcuts, hands-free**: "Repeat the last alert in Storm Radio", "What's near me in Storm Radio", "Stop talking in Storm Radio",
-  "Start / Turn off Storm Radio", "Read the outlook in Storm Radio", "Stop the scanner in Storm Radio". They're also in the Shortcuts app
+  "Start / Turn off Storm Radio", "Read the outlook in Storm Radio", "Stop the scanner in Storm Radio",
+  "Play my scanners in Storm Radio" (your usual lineup), "EMS first in Storm Radio" (or fire, police, Skywarn). They're also in the Shortcuts app
   (put one on the Action Button or the Lock Screen).
 
 **Profiles & settings**
