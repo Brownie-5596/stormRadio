@@ -15,6 +15,8 @@ struct MapScreen: View {
     @State private var showSheet = false
     @State private var tappedCounty: County?
     @State private var tapScanners = true
+    @State private var showChasers = true
+    @State private var chaserSheet: String?
     @State private var showReports = true
     @State private var showMDs = true
     @State private var showOutOfRange = true
@@ -49,6 +51,7 @@ struct MapScreen: View {
                             }
                         }
                     }
+                    if showChasers { chaserContent }
                     if showReports {
                         ForEach(model.reports.prefix(200)) { r in
                             Annotation(r.category.label, coordinate: r.point.coordinate) {
@@ -87,6 +90,7 @@ struct MapScreen: View {
                         Toggle("Mesoscale discussions", isOn: $showMDs)
                         Toggle("Alerts outside my distances", isOn: $showOutOfRange)
                         Toggle("Tap for scanners", isOn: $tapScanners)
+                        Toggle("Chasers & spotters", isOn: $showChasers)
                     } label: { Image(systemName: "square.3.layers.3d") }
                 }
             }
@@ -118,6 +122,42 @@ struct MapScreen: View {
                 }
                 .presentationDetents(selected.isEmpty ? [.height(220), .medium] : [.medium, .large])
             }
+            .sheet(item: Binding(get: { chaserSheet.map { ChaserRef(id: $0) } }, set: { chaserSheet = $0?.id })) { ref in
+                NavigationStack { ChaserDetailView(chaserID: ref.id) }
+                    .presentationDetents([.medium, .large])
+            }
+        }
+    }
+
+    /// Chasers you follow (where they share their position) and other SpotterNetwork spotters nearby.
+    @MapContentBuilder
+    private var chaserContent: some MapContent {
+        let followed = model.chaserStates.filter { $0.position != nil }
+        let followedNames = Set(followed.compactMap { $0.position?.name })
+        let ref = model.currentReferencePoint
+        let radius = model.settings.general.chasers.spotterRadiusMiles
+        let others = model.settings.general.chasers.showSpotters ? model.spotters.filter { s in
+            !followedNames.contains(s.name) && (s.time.map { Date().timeIntervalSince($0) < 6 * 3600 } ?? false)
+                && (ref.map { Geo.distanceMiles($0, s.point) <= radius } ?? false)
+        }.prefix(200).map { $0 } : []
+        ForEach(others) { s in
+            Annotation(s.hasStream ? s.name : "", coordinate: s.point.coordinate) {
+                Circle()
+                    .fill(s.hasStream ? Color.red : Color.cyan)
+                    .frame(width: 9, height: 9)
+                    .overlay(Circle().stroke(.white, lineWidth: 1))
+            }
+        }
+        ForEach(followed) { st in
+            if let p = st.position {
+                Annotation(st.chaser.name, coordinate: p.point.coordinate) {
+                    Button { chaserSheet = st.chaser.id } label: {
+                        Image(systemName: st.live != nil ? "video.circle.fill" : "person.crop.circle.fill")
+                            .font(.title2)
+                            .foregroundStyle(.white, st.live != nil ? Color.red : Color.blue)
+                    }
+                }
+            }
         }
     }
 
@@ -138,4 +178,9 @@ struct MapScreen: View {
             }
         }
     }
+}
+
+/// Identifies a chaser for a sheet.
+private struct ChaserRef: Identifiable {
+    let id: String
 }

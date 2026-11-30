@@ -8,6 +8,13 @@ struct FeedView: View {
     @State private var search = ""
     @State private var path = NavigationPath()
     @State private var confirmClear = false
+    @State private var section: FeedSection = .radio
+    @State private var officeSettings = false
+
+    enum FeedSection: String, CaseIterable {
+        case radio = "Radio"
+        case nws = "NWS offices"
+    }
 
     private var items: [Announcement] {
         model.feed.filter { a in
@@ -18,6 +25,92 @@ struct FeedView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
+            Group {
+                if section == .radio { radioList } else { OfficeFeedList(search: search) }
+            }
+            .searchable(text: $search)
+            .navigationTitle(section == .radio ? "Feed" : "NWS offices")
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: String.self) { id in
+                if let a = model.feed.first(where: { $0.id == id }) { AnnouncementDetailView(a: a) } else { Text("Removed") }
+            }
+            .navigationDestination(for: OfficeProductRoute.self) { r in OfficeProductDetailView(id: r.id) }
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Picker("Feed", selection: $section) {
+                        ForEach(FeedSection.allCases, id: \.self) { s in Text(s.rawValue).tag(s) }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 230)
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    if section == .radio { filterMenu } else { officeFilterMenu }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if section == .radio {
+                        Button(role: .destructive) { confirmClear = true } label: { Image(systemName: "trash") }
+                    } else if model.officeFeedLoading {
+                        ProgressView()
+                    } else {
+                        Button { Task { await model.refreshOfficeFeed() } } label: { Image(systemName: "arrow.clockwise") }
+                    }
+                }
+            }
+            .confirmationDialog("Clear the whole feed?", isPresented: $confirmClear, titleVisibility: .visible) {
+                Button("Clear feed", role: .destructive) { model.clearFeed() }
+            }
+            .sheet(isPresented: $officeSettings) {
+                NavigationStack {
+                    OfficeFeedSettingsView()
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { officeSettings = false } } }
+                }
+            }
+            .onChange(of: model.openAnnouncementID) { _, id in
+                guard let id else { return }
+                section = .radio
+                path = NavigationPath()
+                path.append(id)
+                model.openAnnouncementID = nil
+            }
+        }
+    }
+
+    private var filterMenu: some View {
+        Menu {
+            ForEach(AnnouncementCategory.allCases, id: \.self) { c in
+                Button {
+                    if hidden.contains(c) { hidden.remove(c) } else { hidden.insert(c) }
+                } label: {
+                    if hidden.contains(c) { Text(c.label) } else { Label(c.label, systemImage: "checkmark") }
+                }
+            }
+            Divider()
+            Button("Show all") { hidden.removeAll() }
+        } label: {
+            Label("Filter", systemImage: hidden.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+        }
+    }
+
+    private var officeFilterMenu: some View {
+        Menu {
+            ForEach(OfficeProductKind.allCases, id: \.self) { k in
+                let on = model.settings.general.officeFeed.kinds.contains(k.rawValue)
+                Button {
+                    var list = model.settings.general.officeFeed.kinds.filter { $0 != k.rawValue }
+                    if !on { list.append(k.rawValue) }
+                    model.settings.general.officeFeed.kinds = list
+                } label: {
+                    if on { Label(k.label, systemImage: "checkmark") } else { Text(k.label) }
+                }
+            }
+            Divider()
+            Button("Offices & more…") { officeSettings = true }
+        } label: {
+            Label("Filter", systemImage: "line.3.horizontal.decrease.circle")
+        }
+    }
+
+    private var radioList: some View {
             List {
                 if items.isEmpty {
                     ContentUnavailableView("Nothing yet", systemImage: "tray",
@@ -34,41 +127,6 @@ struct FeedView: View {
                 }
             }
             .listStyle(.plain)
-            .searchable(text: $search)
-            .navigationTitle("Feed")
-            .navigationDestination(for: String.self) { id in
-                if let a = model.feed.first(where: { $0.id == id }) { AnnouncementDetailView(a: a) } else { Text("Removed") }
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        ForEach(AnnouncementCategory.allCases, id: \.self) { c in
-                            Button {
-                                if hidden.contains(c) { hidden.remove(c) } else { hidden.insert(c) }
-                            } label: {
-                                if hidden.contains(c) { Text(c.label) } else { Label(c.label, systemImage: "checkmark") }
-                            }
-                        }
-                        Divider()
-                        Button("Show all") { hidden.removeAll() }
-                    } label: {
-                        Label("Filter", systemImage: hidden.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(role: .destructive) { confirmClear = true } label: { Image(systemName: "trash") }
-                }
-            }
-            .confirmationDialog("Clear the whole feed?", isPresented: $confirmClear, titleVisibility: .visible) {
-                Button("Clear feed", role: .destructive) { model.clearFeed() }
-            }
-            .onChange(of: model.openAnnouncementID) { _, id in
-                guard let id else { return }
-                path = NavigationPath()
-                path.append(id)
-                model.openAnnouncementID = nil
-            }
-        }
     }
 }
 

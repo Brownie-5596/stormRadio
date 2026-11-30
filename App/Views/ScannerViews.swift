@@ -217,6 +217,9 @@ struct ScannerBrowserView: View {
                     .padding(10)
                     .background(Color.yellow.opacity(0.18))
                 }
+                if s.premiumConfigured && !s.pageFeeds.isEmpty {
+                    PremiumFeedBar(feeds: s.pageFeeds)
+                }
                 ScannerWebView(service: s)
             }
             .navigationTitle(s.pageTitle.isEmpty ? "Scanners" : Broadcastify.cleanTitle(s.pageTitle))
@@ -251,6 +254,42 @@ struct ScannerBrowserView: View {
                 }
             }
         }
+    }
+}
+
+/// "Play without ads": the feeds on the open Broadcastify page, played directly with your Premium login.
+struct PremiumFeedBar: View {
+    @EnvironmentObject var model: AppModel
+    let feeds: [Broadcastify.FeedLink]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Premium · play without ads (keeps playing, turned down while Storm Radio talks)")
+                .font(.caption2).foregroundStyle(.secondary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(feeds.prefix(30)) { f in
+                        Button {
+                            model.scanner.playPremium(feedID: f.id, title: f.name)
+                        } label: {
+                            Label(f.name, systemImage: model.scanner.streamTitle == f.name && model.scanner.streamPlaying ? "speaker.wave.2.fill" : "play.fill")
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.green)
+                        .contextMenu {
+                            Button { model.saveScannerFeed(ScannerFeed(name: f.name, url: Broadcastify.feedURL(f.id).absoluteString)) } label: {
+                                Label("Save feed", systemImage: "star")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.green.opacity(0.08))
     }
 }
 
@@ -301,9 +340,53 @@ struct AddScannerFeedView: View {
 struct ScannerSettingsView: View {
     @EnvironmentObject var model: AppModel
     @State private var confirmForget = false
+    @State private var username = ""
+    @State private var password = ""
+    @State private var premiumStatus: String?
+    @State private var testing = false
 
     var body: some View {
         Form {
+            Section {
+                TextField("Broadcastify username", text: $username)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .textContentType(.username)
+                SecureField(model.scanner.premiumConfigured ? "Password (saved)" : "Password", text: $password)
+                    .textContentType(.password)
+                HStack {
+                    Button("Save") {
+                        model.scanner.setPremium(username: username, password: password)
+                        password = ""
+                        premiumStatus = model.scanner.premiumConfigured ? "Saved in the Keychain." : "Removed."
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Button(testing ? "Testing…" : "Test") {
+                        testing = true
+                        Task {
+                            premiumStatus = await model.scanner.testPremium()
+                            testing = false
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(!model.scanner.premiumConfigured || testing)
+                    if model.scanner.premiumConfigured {
+                        Spacer()
+                        Button("Remove", role: .destructive) {
+                            model.scanner.setPremium(username: "", password: "")
+                            username = ""
+                            premiumStatus = "Removed."
+                        }
+                    }
+                }
+                if let st = premiumStatus { Text(st).font(.caption).foregroundStyle(.secondary) }
+            } header: {
+                Text("Broadcastify Premium")
+            } footer: {
+                Text("With Premium, feeds play straight from Broadcastify's audio server: no web page, no ads, lock-screen friendly, and Storm Radio just turns them down while it talks. Tap a green ▶ feed in the scanner browser, or a saved feed. Your login stays in this device's Keychain (not in exported settings).")
+            }
+            .onAppear { username = model.scanner.premiumUsername }
+
             Section {
                 Toggle("Pause scanner while Storm Radio talks", isOn: $model.settings.general.scanner.pauseDuringSpeech)
                 Toggle("Open Broadcastify in Safari", isOn: $model.settings.general.scanner.openInSafari)

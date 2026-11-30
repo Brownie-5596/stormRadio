@@ -92,6 +92,54 @@ public enum Broadcastify {
     })();
     """
 
+    /// A feed linked from a Broadcastify page.
+    public struct FeedLink: Codable, Hashable, Identifiable, Sendable {
+        public var id: Int
+        public var name: String
+        public init(id: Int, name: String) {
+            self.id = id
+            self.name = name
+        }
+    }
+
+    /// JavaScript run on any Broadcastify page: the feeds it links to, as JSON [{id, name}].
+    public static let feedHarvestScript = """
+    (function () {
+      var out = [], seen = {};
+      var links = document.querySelectorAll('a[href*="/listen/feed/"]');
+      for (var i = 0; i < links.length; i++) {
+        var a = links[i];
+        var m = (a.getAttribute('href') || '').match(/\\/listen\\/feed\\/(\\d+)/);
+        if (!m) continue;
+        var id = parseInt(m[1], 10);
+        var name = (a.textContent || '').replace(/\\s+/g, ' ').trim();
+        if (!name || seen[id]) continue;
+        seen[id] = true;
+        out.push({ id: id, name: name });
+      }
+      return JSON.stringify(out);
+    })();
+    """
+
+    public static func feedLinks(fromJSON json: String) -> [FeedLink] {
+        struct Raw: Decodable { var id: Int; var name: String }
+        guard let data = json.data(using: .utf8), let raw = try? JSONDecoder().decode([Raw].self, from: data) else { return [] }
+        var seen = Set<Int>()
+        return raw.compactMap { r in
+            let name = r.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard r.id > 0, !name.isEmpty, seen.insert(r.id).inserted else { return nil }
+            return FeedLink(id: r.id, name: name)
+        }
+    }
+
+    /// Premium subscribers' direct audio (no web page, no ads); the audio server asks for your Broadcastify login.
+    public static func premiumStreamURL(feedID: Int) -> URL { URL(string: "https://audio.broadcastify.com/\(feedID).mp3")! }
+
+    /// HTTP Basic credentials for the Premium audio server.
+    public static func basicAuthHeader(username: String, password: String) -> String {
+        "Basic " + Data("\(username):\(password)".utf8).base64EncodedString()
+    }
+
     /// Parses what `harvestScript` returned.
     public static func entries(fromJSON json: String) -> [ScannerDirectory.Entry] {
         struct Raw: Decodable { var name: String; var id: Int; var count: Int? }

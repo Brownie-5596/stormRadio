@@ -21,6 +21,20 @@ final class AppModel: ObservableObject {
     @Published private(set) var outlooks: [Int: OutlookSummary] = [:]
     @Published private(set) var afds: [String: AreaForecastDiscussion] = [:]
     @Published private(set) var hwos: [String: HazardousWeatherOutlook] = [:]
+    /// Newest products from the NWS offices around you (Feed › NWS offices).
+    @Published private(set) var officeProducts: [OfficeProduct] = []
+    @Published private(set) var feedOffices: [String] = []
+    @Published private(set) var officeFeedLoading = false
+    @Published private(set) var officeFeedUpdated: Date?
+    /// Chasers you follow (live first) and SpotterNetwork positions.
+    @Published private(set) var chaserStates: [ChaserState] = []
+    @Published private(set) var spotters: [SpotterPosition] = []
+    @Published private(set) var chasersLoading = false
+    @Published private(set) var chasersUpdated: Date?
+    @Published private(set) var chaserError: String?
+    /// Bumped to reload the "latest frame" images.
+    @Published var frameRefresh = 0
+    @Published var settingsPresented = false
     @Published private(set) var productsLoading = false
     @Published private(set) var productsUpdated: Date?
     @Published private(set) var sourceStatus: [String: SourceStatus] = [:]
@@ -31,7 +45,7 @@ final class AppModel: ObservableObject {
     @Published var selectedTab: Tab = .radio
     @Published var openAnnouncementID: String?
 
-    enum Tab: Hashable { case radio, feed, products, map, settings }
+    enum Tab: Hashable { case radio, feed, chasers, products, map }
 
     let speech = SpeechCenter()
     let location = LocationService()
@@ -39,6 +53,7 @@ final class AppModel: ObservableObject {
     let updates = UpdateChecker()
     let scanner = ScannerService()
     private let monitor: StormMonitor
+    private let chaserMonitor: ChaserMonitor
     private var connection = ConnectionWatch()
     private var loopTask: Task<Void, Never>?
     private var saveTask: Task<Void, Never>?
@@ -52,6 +67,7 @@ final class AppModel: ObservableObject {
         let s = Storage.loadSettings()
         settings = s
         monitor = StormMonitor(settings: s)
+        chaserMonitor = ChaserMonitor(settings: s.general.chasers)
         feed = Storage.loadFeed()
         applyLocalSettings()
         Task { [monitor] in await monitor.setZoneCache(Storage.loadZones()) }
@@ -98,10 +114,11 @@ final class AppModel: ObservableObject {
             Storage.save(settings)
         }
         applyTask?.cancel()
-        applyTask = Task { [settings, monitor] in
+        applyTask = Task { [settings, monitor, chaserMonitor] in
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             guard !Task.isCancelled else { return }
             await monitor.apply(settings: settings)
+            await chaserMonitor.apply(settings.general.chasers)
         }
         if monitoring { location.start(precise: profile.location.mode == .gps) }
     }
@@ -204,6 +221,18 @@ final class AppModel: ObservableObject {
         if due("sun", every: 60, now: now) {
             lastPoll["sun"] = now
             if let a = await monitor.sunsetReminder(now: now) { deliver([a]) }
+        }
+        if due("office", every: g.officeFeed.pollSeconds, now: now) {
+            lastPoll["office"] = now
+            deliver(await monitor.pollOfficeFeed(now: now))
+            officeProducts = await monitor.officeProducts
+            feedOffices = await monitor.feedOffices
+            officeFeedUpdated = Date()
+        }
+        // Chasers: only in the background when you asked to hear who goes live (the Chasers tab refreshes itself).
+        if g.chasers.liveAlerts != .off, due("chasers", every: max(2, g.chasers.refreshMinutes) * 60, now: now) {
+            lastPoll["chasers"] = now
+            await refreshChasers()
         }
         if due("reports", every: g.reportPollSeconds, now: now) {
             lastPoll["reports"] = now
@@ -312,6 +341,58 @@ final class AppModel: ObservableObject {
     func readLatestMD(nearest: Bool = false) { Task { say(await monitor.mdAnnouncement(nearest: nearest)) } }
     func readOutlook(day: Int) { Task { say(await monitor.outlookAnnouncement(day: day)) } }
     func readAFD() { Task { say(await monitor.afdAnnouncement()) } }
+
+    // MARK: NWS office feed
+
+    func refreshOfficeFeed() async {
+        guard !officeFeedLoading else { return }
+        officeFeedLoading = true
+        defer { officeFeedLoading = false }
+        if let loc = location.location, !monitoring {
+            _ = await monitor.updateLocation(GeoPoint(lat: loc.coordinate.latitude, lon: loc.coordinate.longitude), now: Date())
+        }
+        let anns = await monitor.pollOfficeFeed(now: Date())
+        if monitoring { deliver(anns) }
+        lastPoll["office"] = Date()
+        officeProducts = await monitor.officeProducts
+        feedOffices = await monitor.feedOffices
+        officeFeedUpdated = Date()
+        sourceStatus = await monitor.status
+    }
+
+    /// Text for a product further down the list.
+    func loadOfficeProduct(_ id: String) async -> OfficeProduct? {
+        let p = await monitor.loadOfficeProduct(id: id)
+        officeProducts = await monitor.officeProducts
+        return p
+    }
+
+    func readOfficeProduct(_ p: OfficeProduct) {
+        let name = p.officeName
+        let text: String
+        if let survey = p.damageSurvey {
+            text = survey.spoken(officeName: name)
+        } else {
+            text = Spoken.joinSentences(["\(p.title ?? p.name) from the National Weather Service in \(name).", Spoken.normalizeForSpeech(p.summary ?? "")])
+        }
+        say(Announcement(date: Date(), category: .summary, title: "\(p.title ?? p.name) · NWS \(name)", spokenText: text,
+                         detailText: p.text ?? "", priority: 3, notify: false, link: p.webPage, kind: p.code))
+    }
+
+    // MARK: Chasers
+
+    func refreshChasers() async {
+        guard !chasersLoading else { return }
+        chasersLoading = true
+        defer { chasersLoading = false }
+        let anns = await chaserMonitor.refresh(now: Date(), from: currentReferencePoint, compass: profile.phrasing.compass)
+        if monitoring { deliver(anns) }
+        chaserStates = await chaserMonitor.ordered
+        spotters = await chaserMonitor.spotters
+        chaserError = await chaserMonitor.lastError
+        chasersUpdated = Date()
+        frameRefresh += 1
+    }
     func readHWO() { Task { say(await monitor.hwoAnnouncement()) } }
     func readReports() { Task { say(await monitor.reportsSummary()) } }
     func readWatches() { Task { say(await monitor.watchAnnouncement()) } }

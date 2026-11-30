@@ -15,7 +15,16 @@ public enum NWSTextProduct {
         "EW.W": "Extreme Wind Warning", "SQ.W": "Snow Squall Warning", "DS.W": "Dust Storm Warning",
         "MA.W": "Special Marine Warning", "TO.A": "Tornado Watch", "SV.A": "Severe Thunderstorm Watch",
         "FA.W": "Flood Warning", "FA.Y": "Flood Advisory", "FF.A": "Flash Flood Watch", "FL.W": "Flood Warning",
-        "FL.Y": "Flood Advisory", "FA.A": "Flood Watch",
+        "FL.Y": "Flood Advisory", "FA.A": "Flood Watch", "FL.A": "Flood Watch",
+        "WI.Y": "Wind Advisory", "HW.W": "High Wind Warning", "HW.A": "High Wind Watch", "LW.Y": "Lake Wind Advisory",
+        "FG.Y": "Dense Fog Advisory", "SM.Y": "Dense Smoke Advisory", "DU.Y": "Blowing Dust Advisory", "DU.W": "Blowing Dust Warning",
+        "WS.W": "Winter Storm Warning", "WS.A": "Winter Storm Watch", "WW.Y": "Winter Weather Advisory", "BZ.W": "Blizzard Warning",
+        "IS.W": "Ice Storm Warning", "LE.W": "Lake Effect Snow Warning", "WC.Y": "Cold Weather Advisory", "WC.W": "Extreme Cold Warning",
+        "WC.A": "Extreme Cold Watch", "EC.W": "Extreme Cold Warning", "EC.A": "Extreme Cold Watch", "FZ.W": "Freeze Warning",
+        "FZ.A": "Freeze Watch", "FR.Y": "Frost Advisory", "HZ.W": "Hard Freeze Warning", "HZ.A": "Hard Freeze Watch",
+        "HT.Y": "Heat Advisory", "EH.W": "Extreme Heat Warning", "EH.A": "Extreme Heat Watch", "XH.W": "Extreme Heat Warning",
+        "XH.A": "Extreme Heat Watch", "FW.W": "Red Flag Warning", "FW.A": "Fire Weather Watch", "CF.W": "Coastal Flood Warning",
+        "CF.Y": "Coastal Flood Advisory", "CF.A": "Coastal Flood Watch",
     ]
 
     static let months = ["JAN": 1, "FEB": 2, "MAR": 3, "APR": 4, "MAY": 5, "JUN": 6, "JUL": 7, "AUG": 8, "SEP": 9, "OCT": 10, "NOV": 11, "DEC": 12]

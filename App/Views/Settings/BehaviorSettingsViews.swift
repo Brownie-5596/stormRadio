@@ -286,12 +286,13 @@ struct AFDSettingsView: View {
                 Toggle("Download the outlook", isOn: $hwo.enabled)
                 ModePicker(title: "When a new one comes out", mode: $hwo.mode)
                 Toggle("Speak it when spotters may be needed", isOn: $hwo.speakSpotterActivation)
+                ModePicker(title: "New damage surveys", mode: $hwo.damageSurveyMode)
                 TonePicker(tone: $hwo.tone)
                 PriorityStepper(priority: $hwo.priority)
             } header: {
                 Text("Hazardous weather outlook")
             } footer: {
-                Text("Your NWS office's outlook for today and the week, including whether storm spotters may be activated. Not every office issues one. It's in the Products tab (NWS) and the Weather outlook button.")
+                Text("Your NWS office's outlook for today and the week, including whether storm spotters may be activated. Not every office issues one. It's in the Products tab (NWS) and the Weather outlook button. Damage surveys (tornado ratings, winds and paths) come from the offices in Feed › NWS offices.")
             }
         }
         .navigationTitle("Forecast discussions")

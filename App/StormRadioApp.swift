@@ -25,15 +25,18 @@ struct ContentView: View {
             FeedView()
                 .tabItem { Label("Feed", systemImage: "list.bullet.rectangle") }
                 .tag(AppModel.Tab.feed)
+            ChasersView()
+                .tabItem { Label("Chasers", systemImage: "video.fill") }
+                .tag(AppModel.Tab.chasers)
             ProductsView()
                 .tabItem { Label("Products", systemImage: "doc.text.magnifyingglass") }
                 .tag(AppModel.Tab.products)
             MapScreen()
                 .tabItem { Label("Map", systemImage: "map") }
                 .tag(AppModel.Tab.map)
-            SettingsView()
-                .tabItem { Label("Settings", systemImage: "slider.horizontal.3") }
-                .tag(AppModel.Tab.settings)
+        }
+        .sheet(isPresented: $model.settingsPresented) {
+            SettingsView().environmentObject(model)
         }
         .sheet(isPresented: Binding(get: { model.scanner.browserPresented }, set: { model.scanner.browserPresented = $0 }),
                onDismiss: { model.scanner.browserClosed() }) {

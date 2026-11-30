@@ -154,6 +154,41 @@ case "iem":
         printAnnouncements(out)
     }
 
+case "offices":
+    // Newest products from the NWS offices around a point:  offices --lat 35.22 --lon -97.44 [--radius 100]
+    let lat = Double(option("--lat") ?? "") ?? 35.22
+    let lon = Double(option("--lon") ?? "") ?? -97.44
+    var settings = AppSettings.defaults
+    settings.general.officeFeed.radiusMiles = Double(option("--radius") ?? "") ?? 100
+    var p = settings.activeProfile
+    p.location.mode = .fixed
+    p.location.fixedPoint = GeoPoint(lat: lat, lon: lon)
+    settings.activeProfile = p
+    let monitor = StormMonitor(settings: settings)
+    _ = await monitor.pollOfficeFeed()
+    print("Offices: \(await monitor.feedOffices.joined(separator: ", "))\n")
+    let f = DateFormatter()
+    f.dateFormat = "MM/dd HH:mm"
+    for item in await monitor.officeProducts.prefix(25) {
+        print("\(f.string(from: item.issued)) \(item.office) \(item.code)  \(item.title ?? item.name)")
+        if let s = item.summary { print("      \(s.prefix(220))") }
+    }
+
+case "chasers":
+    // Who's live / latest streams:  chasers [--key YOUTUBE_API_KEY]
+    var cs = ChaserSettings()
+    cs.youtubeAPIKey = option("--key") ?? ""
+    let monitor = ChaserMonitor(settings: cs)
+    _ = await monitor.refresh()
+    for st in await monitor.ordered {
+        let v = st.live ?? st.upcoming ?? st.videos.first ?? st.latestShort
+        let status = st.live != nil ? "LIVE" : (st.upcoming != nil ? "SOON" : "    ")
+        print("\(status) \(st.chaser.name.padding(toLength: 18, withPad: " ", startingAt: 0)) \(v.map { "\($0.title.prefix(70)) (\($0.published.formatted(date: .abbreviated, time: .omitted)))" } ?? (st.lastError ?? "-"))")
+        if let pos = st.position { print("     SpotterNetwork: \(pos.point.lat), \(pos.point.lon) \(pos.time.map { "\($0)" } ?? "")") }
+    }
+    let spotters = await monitor.spotters
+    print("\n\(spotters.count) SpotterNetwork positions, \(spotters.filter(\.hasStream).count) with a stream link")
+
 case "hwo":
     // Read a hazardous weather outlook the way the radio would:  hwo --office TSA [--zone OKZ060]  or  hwo --file HWOTSA.txt
     let office = (option("--office") ?? "TSA").uppercased()

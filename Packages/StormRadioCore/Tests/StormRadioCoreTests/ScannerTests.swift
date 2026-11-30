@@ -114,6 +114,15 @@ final class ScannerTests: XCTestCase {
         XCTAssertEqual(dir.url(for: cleveland, now: later).absoluteString, "https://www.broadcastify.com/listen/ctid/2141")
     }
 
+    func testPremiumAndFeedLinks() {
+        XCTAssertEqual(Broadcastify.premiumStreamURL(feedID: 318).absoluteString, "https://audio.broadcastify.com/318.mp3")
+        XCTAssertEqual(Broadcastify.basicAuthHeader(username: "user", password: "pass"), "Basic dXNlcjpwYXNz")
+        let links = Broadcastify.feedLinks(fromJSON: #"[{"id":318,"name":"Oklahoma City Area Police and Fire"},{"id":318,"name":"dup"},{"id":7632,"name":" Edmond Police and Fire "},{"id":0,"name":"x"}]"#)
+        XCTAssertEqual(links.map(\.id), [318, 7632])
+        XCTAssertEqual(links[1].name, "Edmond Police and Fire")
+        XCTAssertTrue(Broadcastify.feedHarvestScript.contains(#"/\/listen\/feed\/(\d+)/"#))
+    }
+
     func testFeedsAndPlaylists() {
         XCTAssertTrue(ScannerFeed(name: "a", url: "https://audio.broadcastify.com/318.mp3").isDirectStream)
         XCTAssertTrue(ScannerFeed(name: "b", url: "https://example.com/live.m3u8").isDirectStream)

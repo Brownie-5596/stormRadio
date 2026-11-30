@@ -37,13 +37,35 @@ something **changes**.
 - Hazardous Weather Outlook from your office: today's hazards, the week ahead and the **spotter activation** statement.
   New outlooks go to the feed quietly, but *"Spotter activation is likely this evening"* is spoken. (Not every office issues a text outlook.)
 
+**Feed › NWS offices**
+- A timeline of everything the NWS offices around you put out: the warnings themselves (automated), warning updates,
+  special weather statements, short-term forecasts, public information statements, storm reports, outlooks, forecast
+  discussions, watch counties, and winter/wind/fire products. Filter by type; choose the radius or add/hide offices.
+- **Damage surveys** are pulled apart: each tornado's rating, peak wind, path length and width, start and end, drawn on a map,
+  and read aloud ("Barnsdall and Bartlesville tornado, rated E F 4, peak winds 165 to 175 miles per hour…"). New ones can be announced.
+- Tap any product to read it (tap a word to start reading there).
+
+**Chasers tab**
+- Reed Timmer, Brandon Copic, Connor Croff, Corey Gerken, Vince Waelti, Tornado Paigeyy, Freddy & John McKinney, Max Velocity,
+  Ryan Hall Y'all to start (add anyone by @handle).
+- **Live now** tiles with the latest frame from each stream (tap *New frames* to refresh them all at once), viewer counts,
+  and how far away the chaser is. **Going live soon** with start times. Tap to watch in the app or the YouTube app.
+- **Spotters near you** from SpotterNetwork, with their stream link when they list one, and on the Map.
+  Followed chasers who share their position on SpotterNetwork show where they are.
+- Each chaser's latest streams and videos, plus links to their live page, posts, X and website.
+- Optional: "<name> is live" announcements. Optional free YouTube API key for exact live/upcoming status and viewer counts
+  (without it, live is guessed from titles like "🔴 LIVE…").
+
 **Scanners (police, fire, Skywarn)**
 - Radio tab › **Scanners**: Broadcastify feeds for the counties under warnings near you, your county, every county within
   40 miles (you choose), or any county you search for. Long-press a county for police & fire only, ham radio / Skywarn, or the whole state.
 - Also from a warning's page (*Listen to scanners* for each county in it) and the Map (tap anywhere for that county's scanners).
 - Feeds play in Broadcastify's own player inside the app (a short ad plays first). It **keeps playing in the background** and with
   the screen locked, and **pauses while Storm Radio talks** so you never miss an alert. A "Scanner" bar on the Radio tab shows what's playing.
-- Save favorite feeds with ☆; add direct stream links (.mp3/.m3u/.pls, e.g. Broadcastify Premium or a club's stream) which play in the
+- **Broadcastify Premium**: enter your login once (Settings › Scanners, kept in the Keychain). Feeds then play straight from
+  Broadcastify's audio server: no web page, no ads, and Storm Radio just turns them down while it talks. Green ▶ buttons appear
+  above every Broadcastify page for the feeds on it; saved feeds play directly too.
+- Save favorite feeds with ☆; add direct stream links (.mp3/.m3u/.pls, e.g. a club's stream) which play in the
   app and are turned down while it talks. Prefer Safari? Settings › Scanners › Open Broadcastify in Safari.
 - Shows how many feeds each county has once Storm Radio has learned that state's list (the first time you open a county there).
 
@@ -79,7 +101,7 @@ something **changes**.
   (put one on the Action Button or the Lock Screen).
 
 **Profiles & settings**
-- Profiles (Chase, Home, Quiet, Overnight + your own). Switch from the Radio tab.
+- Settings: the gear on the Radio tab. Profiles (Chase, Home, Quiet, Overnight + your own). Switch from the Radio tab.
 - Location: follow GPS or a fixed point (search a town, use current location or tap the map). Area: a radius, or a polygon or box you draw on the map.
 - Every warning type has its own on/off, mode, sound, distance (so a Special Weather Statement 100 miles away stays quiet), priority, interrupt, update and notification settings.
 - **Message builder**: reorder and toggle the building blocks, or write your own format like
@@ -147,6 +169,9 @@ Older settings files keep working: anything missing is filled in with defaults.
 | Iowa Environmental Mesonet | NWS Local Storm Reports (GeoJSON) |
 | SpotterNetwork | Spotter reports placefile |
 | mPING | Crowd-sourced reports (optional, needs an API token) |
+| YouTube channel feeds (+ optional YouTube Data API key) | Chasers' latest streams and live status |
+| SpotterNetwork positions | Where spotters and chasers are (only those sharing publicly) |
+| Broadcastify | Scanner feeds (web pages; Premium direct audio with your login) |
 
 Alert downloads are limited to your state + neighbors by default to save cellular data.
 
@@ -182,8 +207,11 @@ swift run stormradio-cli defaults                             # print default se
 swift run stormradio-cli iem --pils TORTSA,SVSTSA --start 2024-05-07T01:30:00Z --end 2024-05-07T03:30:00Z \
     --lat 36.7473 --lon -95.9808 --tz America/Chicago --quiet
 swift run stormradio-cli hwo --office TSA --zone OKZ060          # read a hazardous weather outlook
+swift run stormradio-cli offices --lat 35.22 --lon -97.44       # the NWS office feed around a point
+swift run stormradio-cli chasers [--key YOUTUBE_API_KEY]         # who's live, latest streams, SpotterNetwork
 ```
 
-The county list (`CountyData.swift`) is generated from the Census gazetteer with `tools/make_county_table.py`.
+The county and NWS office tables (`CountyData.swift`, `NWSOfficeData.swift`) are generated from the Census gazetteer and the
+NWS county/office shapefile tables with `tools/make_county_table.py`.
 
 On a Mac: `brew install xcodegen && xcodegen generate && open StormRadio.xcodeproj`.

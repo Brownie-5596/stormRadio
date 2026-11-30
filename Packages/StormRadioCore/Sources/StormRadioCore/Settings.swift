@@ -587,15 +587,42 @@ public struct HWOSettings: Codable, Hashable, Sendable {
     public var priority: Int
     /// Say it out loud when the office expects storm spotters may be needed, even if `mode` is silent.
     public var speakSpotterActivation: Bool
+    /// New NWS damage surveys (tornado ratings, winds, paths) from offices near you.
+    public var damageSurveyMode: AnnounceMode
 
     public init(enabled: Bool = true, mode: AnnounceMode = .notifyOnly, tone: ToneID = .ping, priority: Int = 2,
-                speakSpotterActivation: Bool = true) {
+                speakSpotterActivation: Bool = true, damageSurveyMode: AnnounceMode = .notifyOnly) {
         self.enabled = enabled
         self.mode = mode
         self.tone = tone
         self.priority = priority
         self.speakSpotterActivation = speakSpotterActivation
+        self.damageSurveyMode = damageSurveyMode
     }
+}
+
+/// The "NWS offices" feed: every product from the offices around you.
+public struct OfficeFeedSettings: Codable, Hashable, Sendable {
+    /// Offices responsible for counties within this many miles are included.
+    public var radiusMiles: Double
+    /// Always include these offices (e.g. ["ICT", "AMA"]).
+    public var extraOffices: [String]
+    /// Never include these offices.
+    public var hiddenOffices: [String]
+    /// Product groups shown (`OfficeProductKind` raw values).
+    public var kinds: [String]
+    public var pollSeconds: Int
+
+    public init(radiusMiles: Double = 100, extraOffices: [String] = [], hiddenOffices: [String] = [],
+                kinds: [String] = OfficeProductKind.allCases.map(\.rawValue), pollSeconds: Int = 180) {
+        self.radiusMiles = radiusMiles
+        self.extraOffices = extraOffices
+        self.hiddenOffices = hiddenOffices
+        self.kinds = kinds
+        self.pollSeconds = pollSeconds
+    }
+
+    public var enabledKinds: [OfficeProductKind] { kinds.compactMap(OfficeProductKind.init(rawValue:)) }
 }
 
 /// Scanner (Broadcastify) options. Shared by all profiles.
@@ -832,11 +859,14 @@ public struct GeneralSettings: Codable, Hashable, Sendable {
     public var scanner: ScannerSettings
     /// Your own links (Links page), with optional {placeholders}.
     public var links: [ResourceLink]
+    public var officeFeed: OfficeFeedSettings
+    public var chasers: ChaserSettings
 
     public init(contactInfo: String = "", mpingAPIKey: String = "", alertPollSeconds: Int = 30, reportPollSeconds: Int = 60,
                 productPollSeconds: Int = 120, afdPollSeconds: Int = 300, limitToNearbyStates: Bool = true, postNotifications: Bool = true,
                 keepAliveAudio: Bool = false, keepScreenOn: Bool = false, pronunciations: [Pronunciation] = [],
-                connectionWarningMinutes: Int = 3, scanner: ScannerSettings = ScannerSettings(), links: [ResourceLink] = []) {
+                connectionWarningMinutes: Int = 3, scanner: ScannerSettings = ScannerSettings(), links: [ResourceLink] = [],
+                officeFeed: OfficeFeedSettings = OfficeFeedSettings(), chasers: ChaserSettings = ChaserSettings()) {
         self.contactInfo = contactInfo
         self.mpingAPIKey = mpingAPIKey
         self.alertPollSeconds = alertPollSeconds
@@ -851,6 +881,8 @@ public struct GeneralSettings: Codable, Hashable, Sendable {
         self.connectionWarningMinutes = connectionWarningMinutes
         self.scanner = scanner
         self.links = links
+        self.officeFeed = officeFeed
+        self.chasers = chasers
     }
 }
 

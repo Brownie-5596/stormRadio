@@ -26,6 +26,10 @@ final class ScannerService: NSObject, ObservableObject {
     @Published var notice: String?
     @Published private(set) var directory: ScannerDirectory
     @Published private(set) var pendingCounty: County?
+    /// Feeds linked from the page that's open (for "play without ads" with Premium).
+    @Published private(set) var pageFeeds: [Broadcastify.FeedLink] = []
+    /// A Broadcastify Premium login is saved (Keychain).
+    @Published private(set) var premiumConfigured = false
 
     var settings = ScannerSettings() {
         didSet { if !settings.pauseDuringSpeech { speechActivity(false) } }
@@ -46,6 +50,60 @@ final class ScannerService: NSObject, ObservableObject {
     override init() {
         directory = Self.loadDirectory()
         super.init()
+        premiumConfigured = premiumHeader != nil
+    }
+
+    // MARK: Broadcastify Premium
+
+    private static let userKey = "broadcastify.username"
+    private static let passKey = "broadcastify.password"
+
+    var premiumUsername: String { KeychainStore.get(Self.userKey) ?? "" }
+
+    /// Saves (or with empty values, removes) the Premium login in the Keychain.
+    func setPremium(username: String, password: String) {
+        let u = username.trimmingCharacters(in: .whitespaces)
+        KeychainStore.set(u.isEmpty ? nil : u, for: Self.userKey)
+        if !password.isEmpty || u.isEmpty { KeychainStore.set(u.isEmpty ? nil : password, for: Self.passKey) }
+        premiumConfigured = premiumHeader != nil
+    }
+
+    private var premiumHeader: String? {
+        guard let u = KeychainStore.get(Self.userKey), !u.isEmpty, let p = KeychainStore.get(Self.passKey), !p.isEmpty else { return nil }
+        return Broadcastify.basicAuthHeader(username: u, password: p)
+    }
+
+    /// The feed shown in the browser right now, if it's a feed page.
+    var currentFeedID: Int? { pageURL.flatMap(Broadcastify.feedID(from:)) }
+
+    /// Plays a feed's direct audio with your Premium login: no web page, no ads, turned down (not paused) while the radio talks.
+    func playPremium(feedID: Int, title: String) {
+        guard let header = premiumHeader else {
+            notice = "Add your Broadcastify Premium login in Settings › Scanners to play feeds without the web page."
+            return
+        }
+        playStream(Broadcastify.premiumStreamURL(feedID: feedID), title: title, headers: ["Authorization": header])
+    }
+
+    /// Checks the login against a feed's audio server: "Works", "Wrong username or password"...
+    func testPremium(feedID: Int = 318) async -> String {
+        guard let header = premiumHeader else { return "Enter your username and password first." }
+        var req = URLRequest(url: Broadcastify.premiumStreamURL(feedID: feedID))
+        req.setValue(header, forHTTPHeaderField: "Authorization")
+        req.timeoutInterval = 20
+        do {
+            let (bytes, response) = try await URLSession.shared.bytes(for: req)
+            bytes.task.cancel()
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            switch code {
+            case 200..<300: return "Works. Premium feeds will play without the web page."
+            case 401, 403: return "The audio server didn't accept that login (HTTP \(code)). Check the username, password and Premium status."
+            case 404: return "Login looks fine, but that test feed is offline."
+            default: return "The audio server answered HTTP \(code)."
+            }
+        } catch {
+            return "Couldn't reach the audio server: \(error.localizedDescription)"
+        }
     }
 
     var isPlaying: Bool { webPlaying || streamPlaying }
@@ -103,7 +161,9 @@ final class ScannerService: NSObject, ObservableObject {
     /// A saved feed: streams play right away; web pages open in the browser.
     func play(_ feed: ScannerFeed) {
         guard let url = URL(string: feed.url.trimmingCharacters(in: .whitespaces)) else { notice = "That link isn't valid."; return }
-        if feed.isDirectStream {
+        if premiumConfigured, let id = Broadcastify.feedID(from: url) {
+            playPremium(feedID: id, title: feed.name)
+        } else if feed.isDirectStream {
             playStream(url, title: feed.name)
         } else if settings.openInSafari {
             UIApplication.shared.open(url)
@@ -174,7 +234,7 @@ final class ScannerService: NSObject, ObservableObject {
 
     // MARK: Streams
 
-    func playStream(_ url: URL, title: String) {
+    func playStream(_ url: URL, title: String, headers: [String: String] = [:]) {
         stopWeb()
         stopStream()
         notice = nil
@@ -187,7 +247,9 @@ final class ScannerService: NSObject, ObservableObject {
                     target = u
                 }
             }
-            let item = AVPlayerItem(url: target)
+            // Premium streams need the login header ("AVURLAssetHTTPHeaderFieldsKey" is the long-standing AVFoundation option for it).
+            let asset = headers.isEmpty ? AVURLAsset(url: target) : AVURLAsset(url: target, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+            let item = AVPlayerItem(asset: asset)
             itemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
                 let failed = item.status == .failed
                 let message = item.error?.localizedDescription
@@ -348,6 +410,21 @@ final class ScannerService: NSObject, ObservableObject {
     /// After a page loads: learn county IDs from state pages, and finish "open this county".
     private func pageFinished() {
         guard let w = webViewStorage, let url = w.url else { return }
+        pageFeeds = []
+        if Broadcastify.isBroadcastify(url) {
+            w.evaluateJavaScript(Broadcastify.feedHarvestScript) { [weak self] result, _ in
+                let json = result as? String
+                Task { @MainActor in
+                    guard let self else { return }
+                    var links = Broadcastify.feedLinks(fromJSON: json ?? "[]")
+                    // On a feed's own page, offer that feed first.
+                    if let id = Broadcastify.feedID(from: url), !links.contains(where: { $0.id == id }) {
+                        links.insert(Broadcastify.FeedLink(id: id, name: Broadcastify.cleanTitle(self.pageTitle)), at: 0)
+                    }
+                    self.pageFeeds = links
+                }
+            }
+        }
         if let st = Broadcastify.stateFIPS(from: url) {
             w.evaluateJavaScript(Broadcastify.harvestScript) { [weak self] result, _ in
                 let json = result as? String

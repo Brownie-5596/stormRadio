@@ -10,12 +10,15 @@ public struct County: Hashable, Sendable, Identifiable, Codable {
     public var state: String
     /// An interior point (roughly the middle of the county).
     public var point: GeoPoint
+    /// NWS forecast office(s) responsible for the county, e.g. ["OUN"].
+    public var offices: [String]
 
-    public init(fips: String, name: String, state: String, point: GeoPoint) {
+    public init(fips: String, name: String, state: String, point: GeoPoint, offices: [String] = []) {
         self.fips = fips
         self.name = name
         self.state = state
         self.point = point
+        self.offices = offices
     }
 
     public var id: String { fips }
@@ -47,8 +50,9 @@ public enum CountyDirectory {
     static func parse(_ raw: String) -> [County] {
         raw.split(separator: "\n").compactMap { line in
             let f = line.split(separator: "|", omittingEmptySubsequences: false)
-            guard f.count == 5, let lat = Double(f[3]), let lon = Double(f[4]) else { return nil }
-            return County(fips: String(f[0]), name: String(f[1]), state: String(f[2]), point: GeoPoint(lat: lat, lon: lon))
+            guard f.count >= 5, let lat = Double(f[3]), let lon = Double(f[4]) else { return nil }
+            let offices = f.count > 5 ? f[5].split(separator: "/").map(String.init) : []
+            return County(fips: String(f[0]), name: String(f[1]), state: String(f[2]), point: GeoPoint(lat: lat, lon: lon), offices: offices)
         }
     }
 

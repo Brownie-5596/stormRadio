@@ -36,6 +36,10 @@ struct RadioView: View {
             }
             .navigationTitle("Storm Radio")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { model.settingsPresented = true } label: { Image(systemName: "gearshape") }
+                        .accessibilityLabel("Settings")
+                }
                 ToolbarItem(placement: .topBarTrailing) { profileMenu }
             }
             .refreshable { model.refreshNow() }
@@ -179,6 +183,7 @@ struct RadioView: View {
             }
             BigButton(title: "Refresh now", icon: "arrow.clockwise", color: .green) { model.refreshNow() }
             BigButton(title: "Products", icon: "doc.text.magnifyingglass", color: .indigo) { model.selectedTab = .products }
+            BigButton(title: "Settings", icon: "gearshape", color: .gray) { model.settingsPresented = true }
         }
     }
 

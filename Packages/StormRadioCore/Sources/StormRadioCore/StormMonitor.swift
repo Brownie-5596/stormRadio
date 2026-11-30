@@ -42,6 +42,9 @@ public actor StormMonitor {
     public private(set) var afds: [String: AreaForecastDiscussion] = [:]
     /// Hazardous weather outlooks by office.
     public private(set) var hwos: [String: HazardousWeatherOutlook] = [:]
+    /// Latest products from the NWS offices around you, newest first.
+    public private(set) var officeProducts: [OfficeProduct] = []
+    var officeFeedReady = false
     public private(set) var status: [String: SourceStatus] = [:]
     /// Zone/county outlines keyed by API URL. The app can persist this between launches.
     public private(set) var zoneCache: [String: GeoShape] = [:]
@@ -898,6 +901,83 @@ public actor StormMonitor {
         return Announcement(date: now, category: .summary, title: "Hazardous weather outlook · \(name)",
                             spokenText: hwo.spoken(for: pointInfo?.ugcCodes ?? [], officeName: name), detailText: hwo.rawText,
                             priority: 2, notify: false, link: hwo.link, kind: "HWO")
+    }
+
+    // MARK: NWS office feed
+
+    /// Your office first, then the offices covering the counties around you, plus extras, minus hidden ones.
+    public var feedOffices: [String] {
+        let s = settings.general.officeFeed
+        var out: [String] = []
+        if let cwa = pointInfo?.cwa, !cwa.isEmpty { out.append(cwa) }
+        if let ref = referencePoint {
+            for o in NWSOffices.covering(ref, miles: max(0, s.radiusMiles)) where !out.contains(o) { out.append(o) }
+        }
+        for raw in s.extraOffices {
+            let o = NWSOffices.shortID(raw.uppercased().trimmingCharacters(in: .whitespaces))
+            if NWSOffices.office(o) != nil && !out.contains(o) { out.append(o) }
+        }
+        let hidden = Set(s.hiddenOffices.map { NWSOffices.shortID($0.uppercased()) })
+        return out.filter { !hidden.contains($0) }
+    }
+
+    /// Downloads the newest products from the offices around you. New damage surveys can be announced.
+    public func pollOfficeFeed(now: Date = Date()) async -> [Announcement] {
+        await refreshPointInfoIfNeeded()
+        let offices = feedOffices
+        guard !offices.isEmpty else { return [] }
+        var kinds = Set(settings.general.officeFeed.enabledKinds)
+        if profile.hwo.damageSurveyMode != .off { kinds.insert(.publicInfo) }
+        let codes = OfficeProductKind.allCases.filter { kinds.contains($0) }.flatMap(\.codes)
+        guard !codes.isEmpty else { return [] }
+        do {
+            let refs = try await client.productList(offices: offices.map(NWSOffices.icao), types: codes, limit: 60)
+            var known: [String: OfficeProduct] = [:]
+            for p in officeProducts { known[p.id] = p }
+            let latestIDs = Set(refs.map(\.id))
+            var merged: [OfficeProduct] = refs.map { r in
+                known[r.id] ?? OfficeProduct(id: r.id, code: (r.code ?? "").uppercased(), name: r.name ?? r.code ?? "Product",
+                                              office: NWSOffices.shortID(r.office ?? ""), issued: r.issued)
+            }
+            merged += officeProducts.filter { !latestIDs.contains($0.id) && now.timeIntervalSince($0.issued) < 3 * 86_400 }
+            merged.sort { $0.issued > $1.issued }
+            if merged.count > 200 { merged.removeLast(merged.count - 200) }
+            // Text for the newest ones (the rest load when opened).
+            var fetched = 0
+            for i in merged.indices where merged[i].text == nil && fetched < 20 {
+                fetched += 1
+                if let t = try? await client.productText(id: merged[i].id) { merged[i].setText(t) }
+            }
+            var out: [Announcement] = []
+            if officeFeedReady {
+                for p in merged where known[p.id] == nil && now.timeIntervalSince(p.issued) < 6 * 3600 {
+                    if let a = damageSurveyAnnouncement(p, now: now) { out.append(a) }
+                }
+            }
+            officeProducts = merged
+            officeFeedReady = true
+            markOK("NWS office feed", count: merged.count)
+            return out
+        } catch {
+            markError("NWS office feed", error)
+            return []
+        }
+    }
+
+    func damageSurveyAnnouncement(_ p: OfficeProduct, now: Date) -> Announcement? {
+        let mode = profile.hwo.damageSurveyMode
+        guard mode != .off, let survey = p.damageSurvey else { return nil }
+        let name = p.officeName
+        return Announcement(date: now, category: .afd, title: "Damage survey · NWS \(name): \(survey.shortSummary)",
+                            spokenText: survey.spoken(officeName: name), detailText: p.text ?? "", mode: mode, tone: profile.hwo.tone,
+                            priority: 3, notify: settings.general.postNotifications, link: p.webPage, kind: "PNS")
+    }
+
+    /// Loads one product's text (for products further down the feed).
+    public func loadOfficeProduct(id: String) async -> OfficeProduct? {
+        guard let i = officeProducts.firstIndex(where: { $0.id == id }) else { return nil }
+        if officeProducts[i].text == nil, let t = try? await client.productText(id: id) { officeProducts[i].setText(t) }
+        return officeProducts[i]
     }
 
     // MARK: Sunset

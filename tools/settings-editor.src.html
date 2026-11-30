@@ -102,6 +102,7 @@ const ENUM_FOR_KEY = {
   tone: "tone", mdTone: "tone", watchTone: "tone", outlookTone: "tone",
   distanceMeasure: "distanceMeasure", hailStyle: "hailStyle", compass: "compass",
   areaMode: "areaMode", outlookMinimumRisk: "outlookCategory", threatStyle: "threatStyle", pdsStyle: "pdsStyle",
+  liveAlerts: "mode", damageSurveyMode: "mode",
 };
 const LABELS = {
   name: "Profile name", startupSummary: "Summary when monitoring starts",
@@ -125,6 +126,11 @@ const LABELS = {
   includeLocalOffice: "My local NWS office", extraOffices: "Other offices (e.g. OUN, ICT)", readSectionsOnIssue: "Sections read when issued", readSectionsOnDemand: "Sections read with the AFD button",
   // hazardous weather outlook
   speakSpotterActivation: "Speak it when spotters may be needed", sunsetReminderMinutes: "Sunset reminder (min before, 0 = off)",
+  damageSurveyMode: "New damage surveys",
+  // office feed & chasers
+  hiddenOffices: "Never include offices", pollSeconds: "Check every (s)",
+  youtubeAPIKey: "YouTube API key (optional)", liveAlerts: "When a chaser goes live", showSpotters: "Show SpotterNetwork spotters near me",
+  spotterRadiusMiles: "Spotters within (mi)", refreshMinutes: "Check chasers every (min)",
   // voice
   rate: "Speed (0.3 – 0.65)", pitch: "Pitch (0.6 – 1.6)", volume: "Voice volume (0–1)", toneVolume: "Tone volume (0–1)", voiceIdentifier: "Voice identifier (blank = default)", duckOtherAudio: "Lower music while speaking", interruptSpokenAudio: "Pause podcasts / navigation", gapSeconds: "Pause between messages (s)", customSoundMaxSeconds: "Cut custom sounds off after (s)",
   sentencePauseSeconds: "Pause between sentences (s)", slowFirstSentence: "First sentence a little slower", secondaryVoiceIdentifier: "Second voice for reports & products (identifier, blank = same)",
@@ -335,6 +341,34 @@ function render() {
     const g = settings.general;
     if (!Array.isArray(g.pronunciations)) g.pronunciations = [];
     main.append(section("Data sources, polling & background", ...objectRows(g, ["pronunciations", "links"])));
+    // NWS office feed.
+    g.officeFeed = Object.assign(structuredClone(DEFAULTS.general.officeFeed), g.officeFeed || {});
+    const KIND_LABELS = { warnings: "Warnings (automated)", statements: "Warning updates", special: "Special weather statements",
+      shortTerm: "Short term forecasts", publicInfo: "Public info & damage surveys", stormReports: "Storm reports",
+      outlook: "Hazardous weather outlook", discussion: "Forecast discussion", watches: "Watch counties", otherHazards: "Winter, wind & fire" };
+    const kindRows = Object.keys(KIND_LABELS).map((k) => el("div", { class: "row" }, el("label", {}, KIND_LABELS[k]),
+      el("input", { type: "checkbox", checked: g.officeFeed.kinds.includes(k), onchange: (e) => {
+        g.officeFeed.kinds = g.officeFeed.kinds.filter((x) => x !== k).concat(e.target.checked ? [k] : []);
+      } })));
+    main.append(section("NWS office feed (Feed › NWS offices)",
+      el("p", { class: "hint" }, "Offices covering counties within the radius are included; your own office is always first. Office codes like OUN, TSA, ICT."),
+      ...objectRows(g.officeFeed, ["kinds"]), el("h4", {}, "Show"), ...kindRows));
+    // Chasers.
+    g.chasers = Object.assign(structuredClone(DEFAULTS.general.chasers), g.chasers || {});
+    const ch = el("table");
+    ch.append(el("tr", {}, ["Follow", "Name", "YouTube channel id (UC…)", "Handle", "X", "SpotterNetwork name", ""].map((h) => el("th", {}, h))));
+    g.chasers.list.forEach((c, i) => {
+      const cell = (key, ph) => el("td", {}, el("input", { type: "text", value: c[key] || "", placeholder: ph || "", onchange: (e) => { c[key] = e.target.value.trim(); } }));
+      ch.append(el("tr", {},
+        el("td", {}, el("input", { type: "checkbox", checked: c.enabled !== false, onchange: (e) => { c.enabled = e.target.checked; } })),
+        cell("name"), cell("youtubeChannelID", "UC…"), cell("youtubeHandle", "without @"), cell("xHandle"), cell("spotterNetworkName", "same as name"),
+        el("td", {}, el("button", { class: "danger", onclick: () => { g.chasers.list.splice(i, 1); render(); } }, "✕"))));
+    });
+    main.append(section("Chasers & streams",
+      el("p", { class: "hint" }, "The app finds channel ids for you when you add a chaser by @handle (Chasers tab › settings). Here you can paste one: it's the UC… part of a youtube.com/channel/ link."),
+      ...objectRows(g.chasers, ["list"]),
+      el("div", { class: "table-wrap" }, ch),
+      el("button", { onclick: () => { g.chasers.list.push({ id: crypto.randomUUID(), name: "", youtubeChannelID: "", otherChannelIDs: [], youtubeHandle: "", xHandle: "", website: "", spotterNetworkName: "", enabled: true }); render(); } }, "Add chaser")));
     // Scanners: options + saved feeds.
     g.scanner = Object.assign(structuredClone(DEFAULTS.general.scanner), g.scanner || {});
     if (!Array.isArray(g.scanner.favorites)) g.scanner.favorites = [];

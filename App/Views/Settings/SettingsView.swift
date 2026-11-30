@@ -5,6 +5,7 @@ import StormRadioCore
 
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
@@ -38,6 +39,8 @@ struct SettingsView: View {
                         }
                     }
                     NavigationLink { ScannerSettingsView() } label: { Label("Scanners", systemImage: "antenna.radiowaves.left.and.right") }
+                    NavigationLink { ChaserSettingsView() } label: { Label("Chasers & streams", systemImage: "video") }
+                    NavigationLink { OfficeFeedSettingsView() } label: { Label("NWS office feed", systemImage: "building.columns") }
                     NavigationLink { CustomLinksView() } label: { Label("My links", systemImage: "link") }
                     NavigationLink { DataSettingsView() } label: { Label("Data sources & polling", systemImage: "arrow.triangle.2.circlepath.circle") }
                     NavigationLink { ImportExportView() } label: { Label("Import / export settings", systemImage: "square.and.arrow.up.on.square") }
@@ -46,6 +49,9 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
         }
     }
 }

@@ -25,10 +25,19 @@ AFDs and storm reports aloud, filtered by a per-profile configuration. See READM
   - `ResourceLinks.swift` — built-in link templates (all checked to load) + `{placeholder}` filling, IEM event page URL.
   - `HazardousWeatherOutlook.swift` — HWO parser (segments by UGC, day one / days 2–7 / spotter statement), spoken text.
   - `Awareness.swift` — `ConnectionWatch` (no-data warning), `SunTimes` (NOAA sunrise/sunset).
+  - `NWSOffices.swift` + generated `NWSOfficeData.swift` (office id/ICAO/city/state); counties carry their CWA(s).
+  - `OfficeFeed.swift` — "NWS offices" feed: `OfficeProductKind` groups, `OfficeProduct` (+`setText` → title/summary),
+    per-type summaries (warnings via `NWSTextProduct`, headline paragraphs, LSR columns, HWO/AFD), `readableCase` for SHOUTING.
+    API: `/products?office=KOUN,KTSA&type=TOR,PNS` — comma lists (a repeated param keeps only the last one).
+  - `DamageSurvey.swift` — PNS damage survey parser (DAT format: Rating / Estimated Peak Wind / Path… / Start Lat/Lon) + speech.
+  - `Chasers.swift` — `Chaser`/`ChaserSettings`/`ChaserCatalog` (channel ids checked), YouTube RSS (`feeds/videos.xml`) +
+    optional Data API `videos.list` status, title-based live guess, SpotterNetwork positions (`feeds/gr.txt`; phone/email
+    dropped), `ChaserMonitor` actor (go-live announcements). Don't use YouTube's private/innertube APIs.
   - `SpeechText.swift` — `SpeechRewriter` (pronunciations + weather jargon with position mapping for highlights), sentence splitter.
   - `ToneSynth.swift` — built-in tones generated as PCM. `ToneID` is string-backed; `custom:<file>` = user sound in Documents/Sounds
     (played by the app's `TonePlayer` via AVAudioPlayer, falls back to double beep if missing).
-- `App/` — SwiftUI app (iOS 17+). Tabs: Radio, Feed, Products (MD/watch/outlook/AFD/report browser), Map, Settings.
+- `App/` — SwiftUI app (iOS 17+). Tabs: Radio, Feed (Radio | NWS offices), Chasers, Products (MD/watch/outlook/NWS/report
+  browser), Map. Settings is a sheet (gear on the Radio tab, `AppModel.settingsPresented`).
   `ReadableText` = tap-a-word-to-read text with spoken-word highlight (SpeechCenter.read / readingHighlight).
   `SpeechCenter` speaks one sentence per utterance (pause, slower first sentence), applies pronunciations/jargon via
   `SpeechRewriter`, and picks voices through `VoiceCatalog` (best installed Premium/Enhanced voice when none chosen).
@@ -38,6 +47,9 @@ AFDs and storm reports aloud, filtered by a per-profile configuration. See READM
   learns Broadcastify county IDs from state pages, plays direct streams with AVPlayer, and pauses/ducks during speech
   (`SpeechCenter.onActivityChanged`). While it plays, `SpeechCenter.holdSession` keeps the audio session active and never
   deactivates/reconfigures it (that would stop the scanner). `App/Intents/StormRadioShortcuts.swift` = Siri/App Shortcuts using `AppModel.shared`.
+  Broadcastify Premium: login in `KeychainStore`; `playPremium` streams `audio.broadcastify.com/<feed>.mp3` with a Basic auth
+  header via `AVURLAsset` option `AVURLAssetHTTPHeaderFieldsKey`. `ChasersViews.swift` (tab, live tiles with
+  `hqdefault_live.jpg?r=<frameRefresh>`, watch sheet), `OfficeFeedViews.swift` (timeline, detail, damage survey map).
 - `project.yml` — XcodeGen; `.xcodeproj` is generated and git-ignored.
 - `tools/settings-editor.src.html` → `tools/settings-editor.html` via `tools/build_settings_editor.py <defaults.json>` (embeds defaults).
 

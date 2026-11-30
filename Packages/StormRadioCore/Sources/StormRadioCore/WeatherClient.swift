@@ -62,6 +62,10 @@ public struct ProductRef: Hashable, Sendable {
     public var id: String
     public var issued: Date
     public var office: String?
+    /// "TOR", "PNS"... (from product lists)
+    public var code: String? = nil
+    /// "Tornado Warning"...
+    public var name: String? = nil
 }
 
 /// All data-source endpoints in one place.
@@ -162,6 +166,26 @@ public final class WeatherClient: @unchecked Sendable {
         }.sorted { $0.issued > $1.issued }
     }
 
+    /// Newest products from several offices (API ids like "KOUN") limited to some product codes.
+    /// (Comma-separated lists: `?office=KOUN,KTSA&type=TOR,SVR` — checked against the live API.)
+    public func productList(offices: [String], types: [String], limit: Int = 60) async throws -> [ProductRef] {
+        var comps = URLComponents(string: "https://api.weather.gov/products")!
+        // The API wants comma-separated lists (repeating a parameter keeps only the last one).
+        comps.queryItems = [URLQueryItem(name: "office", value: offices.joined(separator: ",")),
+                            URLQueryItem(name: "type", value: types.joined(separator: ",")),
+                            URLQueryItem(name: "limit", value: String(limit))]
+        struct R: Decodable {
+            struct G: Decodable { var id: String; var issuanceTime: String?; var issuingOffice: String?; var productCode: String?; var productName: String? }
+            var graph: [G]?
+            enum CodingKeys: String, CodingKey { case graph = "@graph" }
+        }
+        let r = try JSONDecoder().decode(R.self, from: try await getNWS(comps.url!))
+        return (r.graph ?? []).compactMap { g in
+            guard let t = WxDate.iso(g.issuanceTime) else { return nil }
+            return ProductRef(id: g.id, issued: t, office: g.issuingOffice, code: g.productCode, name: g.productName)
+        }.sorted { $0.issued > $1.issued }
+    }
+
     public func productText(id: String) async throws -> String {
         struct R: Decodable { var productText: String? }
         return try JSONDecoder().decode(R.self, from: try await getNWS(nws("/products/\(id)"))).productText ?? ""
@@ -183,6 +207,31 @@ public final class WeatherClient: @unchecked Sendable {
         if let s = states, !s.isEmpty { q.append(URLQueryItem(name: "states", value: s.joined(separator: ","))) }
         comps.queryItems = q
         return try ReportParsers.parseLSR(try await getPlain(comps.url!))
+    }
+
+    /// SpotterNetwork's public positions feed (everyone sharing their location).
+    public func spotterPositions() async throws -> [SpotterPosition] {
+        let data = try await getPlain(SpotterNetworkFeed.positionsURL)
+        return SpotterNetworkFeed.parsePositions(String(decoding: data, as: UTF8.self))
+    }
+
+    // MARK: YouTube (public channel feeds; the Data API only with your own key)
+
+    public func youtubeFeed(channelID: String) async throws -> [YouTubeVideo] {
+        YouTubeFeed.parseRSS(try await fetcher.get(YouTubeFeed.rssURL(channelID: channelID), headers: ["User-Agent": userAgent]))
+    }
+
+    /// Looks up a channel id from a handle via the channel's public page (one time, when you add a chaser).
+    public func youtubeChannelID(handle: String) async throws -> String? {
+        guard let url = YouTubeFeed.channelPageURL(handle: handle) else { return nil }
+        let data = try await fetcher.get(url, headers: ["User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15",
+                                                        "Accept-Language": "en-US,en;q=0.9"])
+        return YouTubeFeed.channelID(fromPage: String(decoding: data, as: UTF8.self))
+    }
+
+    /// Raw `videos.list` response (live status) for up to 50 video ids.
+    public func youtubeVideoStatus(ids: [String], key: String) async throws -> Data {
+        try await fetcher.get(YouTubeFeed.apiURL(ids: ids, key: key), headers: ["User-Agent": userAgent, "Accept": "application/json"])
     }
 
     public func spotterNetworkReports() async throws -> [StormReport] {
